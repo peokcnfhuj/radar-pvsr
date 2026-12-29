@@ -55,6 +55,34 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 @media(min-width:700px){.cats{grid-template-columns:repeat(8,minmax(0,1fr))}}
 @media(min-width:1024px){.wrap{width:min(900px,100%)}canvas#radar{width:min(100%,470px,72dvh)}.discoBox{width:min(100%,620px,80dvh)}}
 @media(orientation:landscape) and (max-height:500px){canvas#radar{width:min(100%,430px,60dvh)}.discoBox{width:min(100%,520px,72dvh)}}
+/* ===== Aviso IA TRABALHANDO: fixo, impossível não ver ===== */
+#iaTrabalhando{position:fixed;left:50%;transform:translate(-50%,140%);bottom:calc(10px + env(safe-area-inset-bottom));width:min(720px,calc(100vw - 16px));z-index:999;background:linear-gradient(180deg,#1c180c,#100e08);border:2px solid var(--ouro);border-radius:18px;padding:13px 15px;box-shadow:0 18px 50px rgba(0,0,0,.85),0 0 28px rgba(212,175,55,.35);transition:transform .35s ease;overflow:hidden}
+#iaTrabalhando.visivel{transform:translate(-50%,0)}
+#iaTrabalhando.erro{border-color:#e04a4a;box-shadow:0 18px 50px rgba(0,0,0,.85),0 0 28px rgba(224,74,74,.35)}
+#iaTrabalhando .cab{display:flex;align-items:center;gap:10px;min-width:0}
+#iaTrabalhando .pulso{flex:0 0 auto;width:16px;height:16px;border-radius:50%;background:var(--ouro2);box-shadow:0 0 0 0 rgba(243,214,123,.75);animation:iaPulso 1.1s ease-out infinite}
+#iaTrabalhando.pronto .pulso{animation:none;background:#35d07f;box-shadow:0 0 14px rgba(53,208,127,.8)}
+#iaTrabalhando.erro .pulso{animation:none;background:#e04a4a;box-shadow:0 0 14px rgba(224,74,74,.8)}
+@keyframes iaPulso{0%{box-shadow:0 0 0 0 rgba(243,214,123,.75)}100%{box-shadow:0 0 0 16px rgba(243,214,123,0)}}
+#iaTrabalhando .titulo{font-size:clamp(16px,4.6vw,20px);font-weight:900;letter-spacing:.09em;color:var(--ouro2);overflow-wrap:anywhere}
+#iaTrabalhando .tempo{margin-left:auto;flex:0 0 auto;font-variant-numeric:tabular-nums;font-weight:800;color:#fff;background:rgba(212,175,55,.16);border:1px solid #4a3d18;border-radius:999px;padding:4px 10px;font-size:14px}
+#iaTrabalhando .detalhe{color:var(--prata);font-size:14px;line-height:1.45;margin-top:7px;overflow-wrap:anywhere}
+#iaTrabalhando .etapas{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#iaTrabalhando .etapa{font-size:11.5px;font-weight:700;color:var(--mut);border:1px solid var(--linha);border-radius:999px;padding:5px 9px;background:rgba(255,255,255,.03)}
+#iaTrabalhando .etapa.feita{color:#35d07f;border-color:rgba(53,208,127,.55)}
+#iaTrabalhando .etapa.agora{color:#171204;background:linear-gradient(180deg,var(--ouro2),var(--ouro));border-color:var(--ouro);animation:iaBrilho 1s ease-in-out infinite alternate}
+@keyframes iaBrilho{from{filter:brightness(.92)}to{filter:brightness(1.14)}}
+#iaTrabalhando .barra{height:8px;border-radius:999px;background:#26220f;margin-top:11px;overflow:hidden}
+#iaTrabalhando .barra i{display:block;height:100%;width:8%;border-radius:999px;background:linear-gradient(90deg,#a87f1f,var(--ouro2),#fff3c4,var(--ouro));background-size:200% 100%;animation:iaBarra 1.2s linear infinite;transition:width .5s ease}
+@keyframes iaBarra{from{background-position:0 0}to{background-position:-200% 0}}
+#iaTrabalhando .rodape{display:flex;align-items:center;gap:10px;margin-top:10px}
+#iaTrabalhando .aviso{flex:1;color:var(--mut);font-size:12.5px;line-height:1.4}
+#iaTrabalhando .aviso.forte{color:var(--ouro2);font-weight:800}
+#btnCancelarIA{flex:0 0 auto;background:#2a0f0f;color:#ffb4b4;border:1px solid #7a2b2b;border-radius:11px;padding:9px 14px;font-size:13px}
+#btnCancelarIA.destaque{background:#5a1414;color:#fff;border-color:#e04a4a}
+.iaCaixa{border:1px solid #4a3d18;background:rgba(212,175,55,.07);border-radius:14px;padding:12px 14px;margin-top:10px;white-space:pre-wrap}
+.iaCaixa b{color:var(--ouro2)}
+@media(prefers-reduced-motion:reduce){#iaTrabalhando .pulso,#iaTrabalhando .etapa.agora,#iaTrabalhando .barra i{animation:none}}
 </style>
 </head>
 <body>
@@ -130,11 +158,19 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
   <p class="sub">PVSR HOLDING TECH · lugares reais via OpenStreetMap</p>
 </div>
 
+<div id="iaTrabalhando" role="status" aria-live="polite" aria-hidden="true">
+  <div class="cab"><span class="pulso"></span><span class="titulo" id="iaTitulo">🤖 IA TRABALHANDO</span><span class="tempo" id="iaTempo">0s</span></div>
+  <div class="detalhe" id="iaDetalhe">Começando…</div>
+  <div class="etapas" id="iaEtapas"></div>
+  <div class="barra"><i id="iaBarra"></i></div>
+  <div class="rodape"><span class="aviso" id="iaAviso">Não travou: ela está indo. Os lugares aparecem assim que forem achados.</span><button id="btnCancelarIA" type="button">Cancelar</button></div>
+</div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
 <script>
 const CATS=[
  {id:'comer',nome:'Comer',icone:'🍽️',cor:0xd4af37,q:'["amenity"~"restaurant|fast_food|cafe"]'},
- {id:'motel',nome:'Motel',icone:'🛏️',cor:0xe5487c,q:'["tourism"~"motel|hotel"]'},
+ {id:'motel',nome:'Motel',icone:'🛏️',cor:0xe5487c,q:'["tourism"~"motel|hotel|guest_house"]'},
  {id:'lazer',nome:'Lazer',icone:'🎡',cor:0x2fbfae,q:'["leisure"~"park|stadium|sports_centre"]'},
  {id:'comprar',nome:'Comprar',icone:'🛍️',cor:0x4a7dd6,q:'["shop"~"mall|department_store|supermarket"]'},
  {id:'balada',nome:'Balada',icone:'🪩',cor:0xb45ae0,q:'["amenity"~"nightclub"]'},
@@ -687,35 +723,170 @@ requestAnimationFrame(desenhaRadar);
 
 /* ============ BUSCA REAL + IA ============ */
 function status(t){$('status').textContent=t;}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function mensagemErro(e){
+  if(!e)return 'erro desconhecido';
+  if(e.name==='AbortError')return 'cancelado';
+  if(e instanceof TypeError)return 'sem conexão com o servidor (rede caiu ou o site não respondeu)';
+  return e.message||String(e);
+}
+/* ===== Gerente do aviso IA TRABALHANDO (todas as chamadas de IA) ===== */
+let trabalhoAtual=null;
+function iniciarTrabalhoIA(opcoes){
+  if(trabalhoAtual&&!trabalhoAtual.encerrado)trabalhoAtual.cancelar(true);
+  const caixaBanner=$('iaTrabalhando'),titulo=$('iaTitulo'),detalheEl=$('iaDetalhe'),
+    etapasEl=$('iaEtapas'),barra=$('iaBarra'),tempoEl=$('iaTempo'),aviso=$('iaAviso'),btnCancelar=$('btnCancelarIA');
+  const etapas=opcoes.etapas||['Entendendo o pedido','Buscando lugares','Conferindo','Montando a resposta'];
+  const mapaFases=opcoes.mapaFases||{};
+  const ctrl=new AbortController();
+  const inicio=Date.now();
+  let etapaAtual=0,encerrado=false,canceladoPeloUsuario=false,timer=null,timerEsconder=null;
+  caixaBanner.className='visivel';caixaBanner.setAttribute('aria-hidden','false');
+  titulo.textContent='🤖 IA TRABALHANDO — '+(opcoes.titulo||'procurando pra você');
+  btnCancelar.style.display='';btnCancelar.className='';btnCancelar.textContent='Cancelar';
+  aviso.className='aviso';aviso.textContent='Não travou: ela está indo. Os lugares aparecem assim que forem achados.';
+  document.body.style.paddingBottom='230px';
+  function desenharEtapas(){
+    etapasEl.innerHTML=etapas.map((e,i)=>
+      `<span class="etapa ${i<etapaAtual?'feita':i===etapaAtual?'agora':''}">${i<etapaAtual?'✓ ':i===etapaAtual?'⏳ ':''}${esc(e)}</span>`).join('');
+    barra.style.width=Math.min(94,8+(etapaAtual/Math.max(1,etapas.length-1))*82)+'%';
+  }
+  function atualizarTempo(){
+    const s=Math.floor((Date.now()-inicio)/1000);
+    tempoEl.textContent=s<60?s+'s':Math.floor(s/60)+'min '+(s%60)+'s';
+    if(s>=20&&!encerrado){
+      aviso.className='aviso forte';
+      aviso.textContent='⏳ Ainda trabalhando, não travou — está conferindo fontes de verdade. Pode esperar ou cancelar.';
+      btnCancelar.className='destaque';
+    }else if(s>=8&&!encerrado){
+      aviso.textContent='⏳ Ainda trabalhando… conferindo lugares e fontes, sem inventar nada.';
+    }
+  }
+  desenharEtapas();atualizarTempo();
+  detalheEl.textContent=opcoes.detalheInicial||etapas[0]+'…';
+  timer=setInterval(atualizarTempo,250);
+  const trabalho={
+    sinal:ctrl.signal,
+    get encerrado(){return encerrado;},
+    get cancelado(){return canceladoPeloUsuario;},
+    etapa(i,detalhe){
+      if(encerrado)return;
+      etapaAtual=Math.max(0,Math.min(etapas.length-1,i));desenharEtapas();
+      if(detalhe)detalheEl.textContent=detalhe;
+    },
+    detalhe(texto){if(!encerrado&&texto)detalheEl.textContent=texto;},
+    fase(nome,detalhe){
+      if(encerrado)return;
+      if(nome in mapaFases)trabalho.etapa(mapaFases[nome],detalhe);
+      else if(detalhe)detalheEl.textContent=detalhe;
+    },
+    concluir(msg){
+      if(encerrado)return;encerrado=true;clearInterval(timer);atualizarTempo();
+      etapaAtual=etapas.length-1;desenharEtapas();barra.style.width='100%';
+      caixaBanner.classList.add('pronto');titulo.textContent='✅ IA TERMINOU';
+      detalheEl.textContent=msg||'Resposta pronta logo abaixo.';
+      aviso.className='aviso';aviso.textContent='Levou '+tempoEl.textContent+'.';
+      btnCancelar.style.display='none';
+      timerEsconder=setTimeout(()=>{caixaBanner.classList.remove('visivel');caixaBanner.setAttribute('aria-hidden','true');document.body.style.paddingBottom='';},3200);
+      if(trabalhoAtual===trabalho)trabalhoAtual=null;
+    },
+    falhar(e){
+      if(encerrado)return;encerrado=true;clearInterval(timer);atualizarTempo();
+      caixaBanner.classList.add('erro');titulo.textContent='⚠️ IA PAROU';
+      detalheEl.textContent='O que aconteceu: '+mensagemErro(e)+'. Os lugares já achados continuam na lista.';
+      aviso.className='aviso forte';aviso.textContent='Pode tentar de novo — a busca de lugares não depende da IA.';
+      btnCancelar.style.display='none';
+      timerEsconder=setTimeout(()=>{caixaBanner.classList.remove('visivel');caixaBanner.setAttribute('aria-hidden','true');document.body.style.paddingBottom='';},7000);
+      if(trabalhoAtual===trabalho)trabalhoAtual=null;
+    },
+    cancelar(silencioso){
+      if(encerrado)return;
+      canceladoPeloUsuario=!silencioso;
+      try{ctrl.abort();}catch(e){}
+      if(silencioso){encerrado=true;clearInterval(timer);clearTimeout(timerEsconder);}
+      else trabalho.falhar(new Error('você cancelou a procura'));
+    }
+  };
+  btnCancelar.onclick=()=>trabalho.cancelar(false);
+  trabalhoAtual=trabalho;
+  return trabalho;
+}
+function caixaTrabalhando(caixa,antes){
+  caixa.innerHTML=(antes?esc(antes)+'\n':'')+'<span class="iaCaixa" style="display:block"><b>🤖 IA TRABALHANDO…</b> acompanhe as etapas no aviso fixo embaixo. Não travou.</span>';
+}
 function distKm(a,b){const R=6371,dLa=(b.lat-a.lat)*Math.PI/180,dLo=(b.lon-a.lon)*Math.PI/180;
   const s=Math.sin(dLa/2)**2+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLo/2)**2;
   return 2*R*Math.asin(Math.sqrt(s));}
 function rumo(a,b){return Math.atan2(b.lat-a.lat,b.lon-a.lon);}
-async function geocodificar(texto){
-  const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q='+encodeURIComponent(texto));
-  const j=await r.json(); if(!j.length)throw new Error('lugar não achado');
-  return {lat:+j[0].lat,lon:+j[0].lon,nome:j[0].display_name.split(',').slice(0,2).join(',')};
+function cacheLer(chave,ttlMs){
+  try{const bruto=localStorage.getItem(chave);if(!bruto)return null;
+    const item=JSON.parse(bruto);
+    if(Date.now()-item.t>ttlMs){localStorage.removeItem(chave);return null;}
+    return item.v;}catch(e){return null;}
+}
+function cacheGravar(chave,valor){
+  try{localStorage.setItem(chave,JSON.stringify({t:Date.now(),v:valor}));}catch(e){/* cheio: segue sem cache */}
+}
+async function fetchComTeto(url,opcoes,tetoMs,sinalExterno){
+  const ctrl=new AbortController();
+  const timer=setTimeout(()=>ctrl.abort(new Error('tempo esgotado')),tetoMs);
+  const aoAbortar=()=>ctrl.abort(sinalExterno.reason);
+  if(sinalExterno){
+    if(sinalExterno.aborted)ctrl.abort(sinalExterno.reason);
+    else sinalExterno.addEventListener('abort',aoAbortar,{once:true});
+  }
+  try{return await fetch(url,{...opcoes,signal:ctrl.signal});}
+  finally{clearTimeout(timer);if(sinalExterno)sinalExterno.removeEventListener('abort',aoAbortar);}
+}
+async function geocodificar(texto,sinal){
+  const chave='radar-geo:'+texto.toLowerCase().trim();
+  const guardado=cacheLer(chave,24*60*60*1000);
+  if(guardado)return guardado;
+  const r=await fetchComTeto('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q='+encodeURIComponent(texto),{},6000,sinal);
+  if(!r.ok)throw new Error('serviço de endereço respondeu '+r.status);
+  const j=await r.json(); if(!j.length)throw new Error('não achei esse lugar: '+texto);
+  const origemGeo={lat:+j[0].lat,lon:+j[0].lon,nome:j[0].display_name.split(',').slice(0,2).join(',')};
+  cacheGravar(chave,origemGeo);
+  return origemGeo;
 }
 function pegarLocalizacao(){
   return new Promise((ok,nao)=>{
     if(!navigator.geolocation)return nao(new Error('sem geolocalização'));
     navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude,nome:'sua localização'}),
-      ()=>nao(new Error('localização não liberada')),{timeout:6000,maximumAge:600000});
+      ()=>nao(new Error('localização não liberada')),{timeout:4000,maximumAge:600000});
   });
 }
-async function resolverOrigem(textoCidade){
-  if(textoCidade&&textoCidade.trim())return geocodificar(textoCidade.trim()+', Brasil');
+async function resolverOrigem(textoCidade,sinal){
+  if(textoCidade&&textoCidade.trim())return geocodificar(textoCidade.trim()+', Brasil',sinal);
   try{return await pegarLocalizacao();}catch(e){
+    if(sinal&&sinal.aborted)throw e;
     const salvo=localStorage.getItem('radar-cidade');
-    if(salvo)return geocodificar(salvo+', Brasil');
+    if(salvo)return geocodificar(salvo+', Brasil',sinal);
     throw new Error('Localização não liberada. Escreva a cidade no campo “Sua cidade ou bairro”.');
   }
 }
-async function overpass(lat,lon,filtro,raio){
-  const q=`[out:json][timeout:20];(node${filtro}(around:${raio},${lat},${lon});way${filtro}(around:${raio},${lat},${lon}););out center 40;`;
+async function overpass(lat,lon,filtro,raio,sinal){
+  const chave='radar-busca:'+[lat.toFixed(3),lon.toFixed(3),filtro,raio].join('|');
+  const guardado=cacheLer(chave,10*60*1000);
+  if(guardado)return {...guardado,doCache:true};
+  const q=`[out:json][timeout:12];(node${filtro}(around:${raio},${lat},${lon});way${filtro}(around:${raio},${lat},${lon}););out center 60;`;
   const servidores=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.nchc.org.tw/api/interpreter'];
-  const tentativas=servidores.map(s=>fetch(s,{method:'POST',body:'data='+encodeURIComponent(q)}).then(r=>{if(!r.ok)throw 0;return r.json();}));
-  return Promise.any(tentativas);
+  const controles=servidores.map(()=>new AbortController());
+  const aoAbortar=()=>controles.forEach(c=>c.abort(sinal.reason));
+  if(sinal)sinal.addEventListener('abort',aoAbortar,{once:true});
+  try{
+    const tentativas=servidores.map((s,i)=>fetchComTeto(s,{method:'POST',body:'data='+encodeURIComponent(q)},9000,controles[i].signal)
+      .then(r=>{if(!r.ok)throw new Error('mapa respondeu '+r.status);return r.json();}));
+    const dados=await Promise.any(tentativas);
+    cacheGravar(chave,{elements:(dados.elements||[]).slice(0,60)});
+    return dados;
+  }catch(e){
+    if(sinal&&sinal.aborted)throw e;
+    throw new Error('o serviço do mapa não respondeu agora (3 servidores tentados)');
+  }finally{
+    controles.forEach(c=>{try{c.abort();}catch(e){}});
+    if(sinal)sinal.removeEventListener('abort',aoAbortar);
+  }
 }
 function interpretar(desc){
   const d=(desc||'').toLowerCase();
@@ -725,7 +896,8 @@ function interpretar(desc){
 }
 
 const COMODIDADES=[
- ['hidro',['hidro','hidromassagem','banheira de hidromassagem','jacuzzi']],
+ ['hidro',['hidro','hidromassagem','banheira de hidromassagem','jacuzzi','ofurô','ofuro','spa privativo','banheira spa']],
+ ['cascata',['cascata','cascada','cachoeira artificial','queda d\'água','queda dagua','queda de água']],
  ['piscina',['piscina','swimming_pool','pool']],
  ['churrasqueira',['churrasqueira','churrasco','barbecue','bbq']],
  ['sauna',['sauna']],
@@ -762,50 +934,95 @@ async function buscarLivre(){
   if(!pedido){caixa.textContent='Escreva o que procura, do seu jeito, que a IA busca pra você.';return;}
   const ent=interpretarLivre(pedido);
   const cat=CATS.find(c=>c.id===ent.categoria);
-  caixa.textContent='IA entendeu: '+(cat?cat.nome:ent.categoria)
-    +(ent.comodidades.length?' · comodidades: '+ent.comodidades.join(', '):'')
+  const entendeu='IA entendeu: '+(cat?cat.nome:ent.categoria)
+    +(ent.comodidades.length?' · comodidades: '+ent.comodidades.join(', ')+' (com sinônimos: hidro=hidromassagem/jacuzzi/ofurô/spa, cascata=queda d\'água)':'')
     +(ent.precoMax?' · até R$ '+ent.precoMax:'')
     +(ent.companhia?' · '+ent.companhia:'')
-    +(ent.qualidade?' · avaliações boas':'')
-    +'\nVarrendo lugares reais e conferindo o site oficial de cada um…';
-  $('descricao').value=pedido;
-  selecionarCategoria(ent.categoria,false);
-  const achados=await buscar();
-  if(!achados.length){caixa.textContent+='\nNão achei lugares reais dessa categoria perto da origem. Escreva a cidade no campo “Sua cidade ou bairro” e tente de novo.';return;}
+    +(ent.qualidade?' · avaliações boas':'');
+  const trabalho=iniciarTrabalhoIA({
+    titulo:'busca livre',
+    etapas:['Entendendo o pedido e os sinônimos','Buscando lugares reais (raio ampliado)','Procurando na web: sites oficiais, guias e avaliações','Conferindo o que é confirmado','Montando a recomendação'],
+    mapaFases:{entendendo:0,buscando:1,web:2,conferindo:3,montando:4},
+    detalheInicial:entendeu
+  });
+  caixaTrabalhando(caixa,entendeu);
+  $('btnLivre').disabled=true;
   try{
+    $('descricao').value=pedido;
+    selecionarCategoria(ent.categoria,false);
+    trabalho.etapa(1,'Buscando lugares reais perto de você e nas cidades vizinhas (raio de 25 km)…');
+    const achados=await buscar(null,{sinal:trabalho.sinal,raio:25000});
+    if(trabalho.cancelado)return;
+    if(!achados.length)throw new Error('não achei lugares reais dessa categoria num raio de 25 km. Escreva a cidade no campo “Sua cidade ou bairro” e tente de novo');
+    // Quem já confirma comodidade pedida no mapa vem primeiro; lista aparece JÁ, antes da IA terminar.
+    const ordenados=[...achados].sort((a,b)=>{
+      const pa=ent.comodidades.filter(c=>a.comodidades.includes(c)).length;
+      const pb=ent.comodidades.filter(c=>b.comodidades.includes(c)).length;
+      return pb-pa||((a.distanciaKm??99)-(b.distanciaKm??99));
+    });
+    lugares=ordenados;mostrar(cat);
+    const previa='✅ Já achei '+achados.length+' lugares reais (lista completa abaixo). Mais próximos do pedido:\n'
+      +ordenados.slice(0,5).map((l,i)=>(i+1)+'. '+l.nome+(l.distanciaKm!=null?' — '+l.distanciaKm.toFixed(1).replace('.',',')+' km':'')
+        +(l.comodidades.length?' · confirmado no mapa: '+l.comodidades.join(', '):'')).join('\n');
+    caixaTrabalhando(caixa,entendeu+'\n'+previa);
+    trabalho.etapa(2,'Procurando na web: sites oficiais, guias de motéis/lugares e avaliações públicas…');
     const resp=await chamarIA({tarefa:'livre',pedido,interpretado:ent,companhia:ent.companhia||$('companhia').value,
-      destino:origem?origem.nome:'',lugares:achados.slice(0,14)});
-    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+'):\n':'')+(resp.texto||'Sem resposta da IA agora. Os lugares reais achados estão na lista abaixo.');
-  }catch(e){caixa.textContent='A IA não respondeu agora. Os lugares reais achados estão na lista abaixo — comodidade, nota e preço só valem quando divulgados.';}
-  $('resultados').scrollIntoView({behavior:'smooth',block:'start'});
+      destino:origem?origem.nome:'',lugares:ordenados.slice(0,10)},trabalho,
+      parcial=>{caixa.textContent=entendeu+'\n'+previa+'\n\n🤖 IA respondendo (ainda escrevendo…):\n'+parcial;});
+    if(trabalho.cancelado)return;
+    caixa.textContent=entendeu+'\n'+previa+'\n\n'+(resp.fonte?'IA ('+resp.fonte+(resp.cache?', resposta guardada da última procura':'')+'):\n':'')
+      +(resp.texto||'Sem resposta da IA agora. Os lugares reais achados estão na lista abaixo.');
+    trabalho.concluir('Recomendação pronta — lugares e fontes logo acima.');
+  }catch(e){
+    if(trabalho.cancelado){caixa.textContent=entendeu+'\nProcura cancelada por você. Os lugares já achados continuam na lista abaixo.';return;}
+    trabalho.falhar(e);
+    caixa.textContent=entendeu+'\n⚠️ A IA parou: '+mensagemErro(e)+'.\nOs lugares reais já achados estão na lista abaixo — comodidade, nota e preço só valem quando divulgados. Toque em “Buscar com IA” para tentar de novo.';
+  }finally{$('btnLivre').disabled=false;}
 }
-async function buscar(destinoTexto){
+function processarLugares(dados,cat,origemBusca){
+  return (dados.elements||[]).filter(e=>e.tags?.name).map(e=>{
+    const lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;
+    const t=e.tags;
+    const end=[t['addr:street'],t['addr:housenumber'],t['addr:suburb'],t['addr:city']].filter(Boolean).join(', ');
+    return {nome:t.name,categoria:cat.nome,lat,lon,endereco:end||'endereço não informado',
+      horario:t.opening_hours||'não informado',telefone:t.phone||t['contact:phone']||'',
+      site:t.website||t['contact:website']||'',
+      comodidades:comodidadesOSM(t),
+      distanciaKm:lat!=null?distKm(origemBusca,{lat,lon}):null,
+      rumo:lat!=null?rumo(origemBusca,{lat,lon}):Math.random()*6.28};
+  }).sort((a,b)=>(a.distanciaKm??99)-(b.distanciaKm??99)).slice(0,30);
+}
+async function buscarCategoria(cat,origemBusca,opcoes={}){
+  const raio=opcoes.raio||6000;
+  let dados=await overpass(origemBusca.lat,origemBusca.lon,cat.q,raio,opcoes.sinal);
+  let achados=processarLugares(dados,cat,origemBusca);
+  if(!achados.length&&raio<25000){
+    if(opcoes.aoAmpliar)opcoes.aoAmpliar();
+    dados=await overpass(origemBusca.lat,origemBusca.lon,cat.q,25000,opcoes.sinal);
+    achados=processarLugares(dados,cat,origemBusca);
+  }
+  return achados;
+}
+async function buscar(destinoTexto,opcoes={}){
   varrendo=true;revelacaoInicio=Infinity;status('Varrendo o radar…');
   try{
     const desc=$('descricao').value;
     if(desc.trim()&&!destinoTexto)selecionarCategoria(interpretar(desc),false);
     const cat=CATS.find(c=>c.id===catAtiva);
-    origem=await resolverOrigem(destinoTexto||$('cidade').value);
+    origem=await resolverOrigem(destinoTexto||$('cidade').value,opcoes.sinal);
     if($('cidade').value.trim())localStorage.setItem('radar-cidade',$('cidade').value.trim());
-    let dados=await overpass(origem.lat,origem.lon,cat.q,6000);
-    if(!dados.elements?.length)dados=await overpass(origem.lat,origem.lon,cat.q,15000);
-    lugares=(dados.elements||[]).filter(e=>e.tags?.name).map(e=>{
-      const lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;
-      const t=e.tags;
-      const end=[t['addr:street'],t['addr:housenumber'],t['addr:suburb']].filter(Boolean).join(', ');
-      return {nome:t.name,categoria:cat.nome,lat,lon,endereco:end||'endereço não informado',
-        horario:t.opening_hours||'não informado',telefone:t.phone||t['contact:phone']||'',
-        site:t.website||t['contact:website']||'',
-        comodidades:comodidadesOSM(t),
-        distanciaKm:lat!=null?distKm(origem,{lat,lon}):null,
-        rumo:lat!=null?rumo(origem,{lat,lon}):Math.random()*6.28};
-    }).sort((a,b)=>(a.distanciaKm??99)-(b.distanciaKm??99)).slice(0,30);
+    lugares=await buscarCategoria(cat,origem,{...opcoes,
+      aoAmpliar:()=>status('Nada perto: ampliando o raio para as cidades vizinhas…')});
     iniciarRevelacao();
     mostrar(cat);
     if(window.__radar3d)window.__radar3d.lugares();
     status(lugares.length?`${lugares.length} lugares de ${cat.nome} perto de ${origem.nome}.`:`Nenhum lugar de ${cat.nome} achado perto de ${origem.nome}. Tente outra categoria ou cidade.`);
     return lugares;
-  }catch(e){revelacaoInicio=0;status(e.message||'Não consegui varrer agora. Tente de novo.');return [];}
+  }catch(e){
+    revelacaoInicio=0;
+    if(opcoes.sinal&&opcoes.sinal.aborted)throw e;
+    status(mensagemErro(e)||'Não consegui varrer agora. Tente de novo.');return [];
+  }
   finally{varrendo=false;}
 }
 function mostrar(cat){
@@ -840,23 +1057,50 @@ async function pedirIdeias(){
   const lugar=lugares[ideiaLugar??compararSel[0]??0];
   if(!lugar){caixa.textContent='Faça uma varredura primeiro e toque em “Ideias aqui” num lugar.';return;}
   const pedido=$('ideiaPedido').value.trim()||('o que posso fazer de diferente em '+lugar.nome+' com minha parceira?');
-  caixa.textContent='A IA está conferindo o que '+lugar.nome+' confirma oferecer e montando ideias…';
-  try{
-    const resp=await chamarIA({tarefa:'ideias',pedido,lugar,companhia:$('companhia').value});
-    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+') — '+lugar.nome+':\n':'')+(resp.texto||'Sem resposta da IA agora.');
-  }catch(e){caixa.textContent='A IA não respondeu agora. Tente de novo em instantes.';}
+  const trabalho=iniciarTrabalhoIA({
+    titulo:'ideias em '+lugar.nome,
+    etapas:['Entendendo a pergunta','Conferindo o que o lugar oferece (mapa + site oficial)','Montando as ideias'],
+    mapaFases:{entendendo:0,web:1,conferindo:1,montando:2},
+    detalheInicial:'Conferindo o que '+lugar.nome+' confirma oferecer…'
+  });
+  caixaTrabalhando(caixa,'💡 Ideias para '+lugar.nome);
   caixa.scrollIntoView({behavior:'smooth',block:'center'});
+  try{
+    trabalho.etapa(1);
+    const resp=await chamarIA({tarefa:'ideias',pedido,lugar,companhia:$('companhia').value},trabalho,
+      parcial=>{caixa.textContent='🤖 IA respondendo (ainda escrevendo…):\n'+parcial;});
+    if(trabalho.cancelado)return;
+    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+') — '+lugar.nome+':\n':'')+(resp.texto||'Sem resposta da IA agora.');
+    trabalho.concluir('Ideias prontas logo acima.');
+  }catch(e){
+    if(trabalho.cancelado){caixa.textContent='Procura de ideias cancelada por você.';return;}
+    trabalho.falhar(e);
+    caixa.textContent='⚠️ A IA parou: '+mensagemErro(e)+'. Toque em “Ideias com IA” para tentar de novo.';
+  }
 }
 async function pedirComparacao(){
   const caixa=$('ideiasResultado');
   if(compararSel.length!==2){caixa.textContent='Marque 2 lugares em “Comparar” nos cartões abaixo e toque de novo.';return;}
   const dois=compararSel.map(i=>lugares[i]);
-  caixa.textContent='A IA está comparando '+dois[0].nome+' × '+dois[1].nome+', conferindo o site oficial dos dois…';
-  try{
-    const resp=await chamarIA({tarefa:'comparar',lugares:dois,companhia:$('companhia').value});
-    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+'):\n':'')+(resp.texto||'Sem resposta da IA agora.');
-  }catch(e){caixa.textContent='A IA não respondeu agora. Tente de novo em instantes.';}
+  const trabalho=iniciarTrabalhoIA({
+    titulo:'comparando dois lugares',
+    etapas:['Conferindo os dois lugares (mapa + site oficial)','Comparando item a item','Montando o veredito'],
+    mapaFases:{web:0,conferindo:0,montando:2},
+    detalheInicial:'Comparando '+dois[0].nome+' × '+dois[1].nome+'…'
+  });
+  caixaTrabalhando(caixa,'⚖️ '+dois[0].nome+' × '+dois[1].nome);
   caixa.scrollIntoView({behavior:'smooth',block:'center'});
+  try{
+    const resp=await chamarIA({tarefa:'comparar',lugares:dois,companhia:$('companhia').value},trabalho,
+      parcial=>{caixa.textContent='🤖 IA respondendo (ainda escrevendo…):\n'+parcial;});
+    if(trabalho.cancelado)return;
+    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+'):\n':'')+(resp.texto||'Sem resposta da IA agora.');
+    trabalho.concluir('Comparação pronta logo acima.');
+  }catch(e){
+    if(trabalho.cancelado){caixa.textContent='Comparação cancelada por você.';return;}
+    trabalho.falhar(e);
+    caixa.textContent='⚠️ A IA parou: '+mensagemErro(e)+'. Toque em “Comparar os 2 marcados” para tentar de novo.';
+  }
 }
 function irParaLugar(i){
   const el=$('lugar-'+i);if(!el)return;
@@ -864,18 +1108,70 @@ function irParaLugar(i){
   el.classList.add('destaque');
   el.scrollIntoView({behavior:'smooth',block:'center'});
 }
-async function chamarIA(corpo){
-  const r=await fetch('/api/ia',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)});
-  return r.json();
+function hashSimples(texto){
+  let h=5381;for(let i=0;i<texto.length;i++)h=((h<<5)+h+texto.charCodeAt(i))>>>0;
+  return h.toString(36);
 }
-async function coletarParaRoteiro(destino){
-  const filtros=['comer','bares','turistico','lazer','shows'];
-  const todos=[];
-  for(const id of filtros){
-    selecionarCategoria(id,false);
-    const achados=await buscar(destino);todos.push(...achados.slice(0,6));
+async function chamarIA(corpo,trabalho,aoParcial){
+  const chaveCache='radar-ia:'+hashSimples(JSON.stringify(corpo));
+  const guardada=cacheLer(chaveCache,10*60*1000);
+  if(guardada&&guardada.texto){
+    if(trabalho)trabalho.detalhe('Resposta igual guardada da última procura — usando na hora.');
+    return {...guardada,cache:true};
   }
-  return todos;
+  const r=await fetchComTeto('/api/ia',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({...corpo,stream:true})},90000,trabalho?trabalho.sinal:null);
+  if(!r.ok){
+    let detalhe='';try{detalhe=(await r.json()).erro||'';}catch(e){}
+    throw new Error('o servidor da IA respondeu '+r.status+(detalhe?': '+detalhe:''));
+  }
+  const tipo=r.headers.get('content-type')||'';
+  let resultado=null;
+  if(tipo.includes('ndjson')&&r.body&&r.body.getReader){
+    const leitor=r.body.getReader();const decod=new TextDecoder();let resto='';
+    for(;;){
+      const {done,value}=await leitor.read();
+      if(done)break;
+      resto+=decod.decode(value,{stream:true});
+      let corte;
+      while((corte=resto.indexOf('\n'))>=0){
+        const linha=resto.slice(0,corte).trim();resto=resto.slice(corte+1);
+        if(!linha)continue;
+        let ev;try{ev=JSON.parse(linha);}catch(e){continue;}
+        if(ev.tipo==='etapa'&&trabalho)trabalho.fase(ev.fase,ev.texto);
+        else if(ev.tipo==='parcial'&&aoParcial)aoParcial(ev.texto);
+        else if(ev.tipo==='fim')resultado=ev;
+        else if(ev.tipo==='erro')throw new Error(ev.texto||'a IA não respondeu');
+      }
+    }
+    if(!resultado)throw new Error('a resposta da IA cortou no meio (rede ou servidor)');
+  }else{
+    resultado=await r.json();
+  }
+  if(resultado&&resultado.texto&&!resultado.semChave)cacheGravar(chaveCache,{fonte:resultado.fonte,texto:resultado.texto});
+  return resultado;
+}
+async function coletarParaRoteiro(destino,trabalho){
+  const filtros=['comer','bares','turistico','lazer','shows'];
+  origem=await resolverOrigem(destino,trabalho?trabalho.sinal:null);
+  if(trabalho)trabalho.etapa(1,'Buscando 5 tipos de lugar ao mesmo tempo em '+origem.nome+'…');
+  let prontos=0;const todos=[];
+  const tarefas=filtros.map(async id=>{
+    const cat=CATS.find(c=>c.id===id);
+    const achados=await buscarCategoria(cat,origem,{sinal:trabalho?trabalho.sinal:null,raio:8000});
+    prontos++;
+    todos.push(...achados.slice(0,6));
+    // Lugares aparecem assim que cada tipo chega, sem esperar os outros.
+    lugares=[...todos];mostrar(cat);
+    if(trabalho)trabalho.detalhe('Já achei '+todos.length+' lugares ('+prontos+' de 5 tipos prontos) — lista abaixo, IA ainda trabalhando…');
+    return achados;
+  });
+  const resultados=await Promise.allSettled(tarefas);
+  if(trabalho&&trabalho.cancelado)throw new Error('cancelado');
+  const falhas=resultados.filter(x=>x.status==='rejected').length;
+  if(falhas&&trabalho)trabalho.detalhe(falhas+' tipo(s) de lugar não responderam no mapa; seguindo com os '+todos.length+' achados.');
+  const vistos=new Set();
+  return todos.filter(l=>{const k=l.nome+'|'+l.lat+'|'+l.lon;if(vistos.has(k))return false;vistos.add(k);return true;});
 }
 $('btnBuscar').onclick=()=>buscar();
 $('btnIdeias').onclick=pedirIdeias;
@@ -885,23 +1181,57 @@ $('livre').addEventListener('keydown',e=>{if(e.key==='Enter')buscarLivre();});
 document.querySelectorAll('.exemplos button').forEach(b=>b.onclick=()=>{$('livre').value=b.dataset.ex;buscarLivre();});
 $('btnRoteiro').onclick=async()=>{
   const destino=$('destino').value.trim();
-  if(!destino){$('roteiro').textContent='Coloque pra onde você vai que a IA monta o roteiro.';return;}
-  $('roteiro').textContent='A IA está varrendo lugares reais e montando seu roteiro…';
-  const achados=await coletarParaRoteiro(destino);
-  if(!achados.length){$('roteiro').textContent='Não achei lugares reais suficientes nesse destino. Confira o nome da cidade/bairro e tente de novo.';return;}
+  const caixa=$('roteiro');
+  if(!destino){caixa.textContent='Coloque pra onde você vai que a IA monta o roteiro.';return;}
+  const trabalho=iniciarTrabalhoIA({
+    titulo:'roteiro automático',
+    etapas:['Entendendo o destino','Buscando lugares reais','Conferindo as opções','Montando o roteiro'],
+    mapaFases:{entendendo:0,buscando:1,web:2,conferindo:2,montando:3},
+    detalheInicial:'Destino: '+destino+' · '+$('clima').value+' · '+$('companhia').value
+  });
+  caixaTrabalhando(caixa,'🗺️ Roteiro para '+destino);
+  $('btnRoteiro').disabled=true;
   try{
-    const resp=await chamarIA({tarefa:'roteiro',destino,clima:$('clima').value,companhia:$('companhia').value,lugares:achados});
-    $('roteiro').textContent=resp.texto||'Sem resposta da IA agora.';
-  }catch(e){$('roteiro').textContent='A IA não respondeu agora. Os lugares reais achados estão na lista abaixo.';}
+    const achados=await coletarParaRoteiro(destino,trabalho);
+    if(trabalho.cancelado)return;
+    if(!achados.length)throw new Error('não achei lugares reais suficientes em '+destino+'. Confira o nome da cidade/bairro e tente de novo');
+    caixaTrabalhando(caixa,'✅ Já achei '+achados.length+' lugares reais (lista abaixo). Agora a IA monta a ordem do passeio…');
+    trabalho.etapa(3,'Montando o roteiro com os '+achados.length+' lugares reais…');
+    const resp=await chamarIA({tarefa:'roteiro',destino,clima:$('clima').value,companhia:$('companhia').value,lugares:achados},trabalho,
+      parcial=>{caixa.textContent='🤖 IA montando o roteiro (ainda escrevendo…):\n'+parcial;});
+    if(trabalho.cancelado)return;
+    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+'):\n':'')+(resp.texto||'Sem resposta da IA agora. Os lugares reais achados estão na lista abaixo.');
+    trabalho.concluir('Roteiro pronto logo acima.');
+  }catch(e){
+    if(trabalho.cancelado){caixa.textContent='Roteiro cancelado por você. Os lugares já achados continuam na lista abaixo.';return;}
+    trabalho.falhar(e);
+    caixa.textContent='⚠️ A IA parou: '+mensagemErro(e)+'.\nOs lugares reais já achados estão na lista abaixo. Toque em “Montar meu roteiro com IA” para tentar de novo.';
+  }finally{$('btnRoteiro').disabled=false;}
 };
 $('btnTroca').onclick=async()=>{
   const pedido=$('troca').value.trim();
-  if(!pedido){$('roteiro').textContent='Escreva o que quer trocar que a IA sugere outra parada.';return;}
-  $('roteiro').textContent='A IA está procurando a troca…';
+  const caixa=$('roteiro');
+  if(!pedido){caixa.textContent='Escreva o que quer trocar que a IA sugere outra parada.';return;}
+  const trabalho=iniciarTrabalhoIA({
+    titulo:'trocando parada',
+    etapas:['Entendendo a troca','Conferindo os lugares achados','Montando a sugestão'],
+    mapaFases:{entendendo:0,conferindo:1,montando:2},
+    detalheInicial:'Pedido: '+pedido
+  });
+  caixaTrabalhando(caixa,'🔁 Troca pedida: '+pedido);
+  $('btnTroca').disabled=true;
   try{
-    const resp=await chamarIA({tarefa:'trocar',pedido,destino:$('destino').value||$('cidade').value,companhia:$('companhia').value,lugares});
-    $('roteiro').textContent=resp.texto||'Sem resposta da IA agora.';
-  }catch(e){$('roteiro').textContent='A IA não respondeu agora. Tente de novo em instantes.';}
+    trabalho.etapa(1);
+    const resp=await chamarIA({tarefa:'trocar',pedido,destino:$('destino').value||$('cidade').value,companhia:$('companhia').value,lugares},trabalho,
+      parcial=>{caixa.textContent='🤖 IA respondendo (ainda escrevendo…):\n'+parcial;});
+    if(trabalho.cancelado)return;
+    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+'):\n':'')+(resp.texto||'Sem resposta da IA agora.');
+    trabalho.concluir('Sugestão de troca pronta logo acima.');
+  }catch(e){
+    if(trabalho.cancelado){caixa.textContent='Troca cancelada por você.';return;}
+    trabalho.falhar(e);
+    caixa.textContent='⚠️ A IA parou: '+mensagemErro(e)+'. Toque em “Trocar parada com IA” para tentar de novo.';
+  }finally{$('btnTroca').disabled=false;}
 };
 </script>
 </body>

@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Radar PVSR — qualquer lugar: comer, motel, lazer, comprar</title>
+<meta name="description" content="Radar PVSR acha qualquer lugar para ir pela sua localização ou pelo que você descrever, com roteiro automático com IA.">
+<style>
+:root{--ouro:#d4af37;--ouro2:#f3d67b;--prata:#e8e8ec;--mut:#9a9aa5;--bg:#050507;--card:#101014;--linha:#26262e}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:radial-gradient(1200px 600px at 50% -10%,#1a1608 0%,var(--bg) 55%);color:var(--prata);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100dvh;padding:18px 14px 48px}
+.wrap{max-width:760px;margin:0 auto}
+h1{font-size:30px;letter-spacing:.14em;text-align:center;background:linear-gradient(180deg,#fff,var(--ouro2) 55%,var(--ouro));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{text-align:center;color:var(--mut);font-size:13px;margin:6px 0 18px;letter-spacing:.04em}
+.painel{background:linear-gradient(180deg,#14141a,var(--card));border:1px solid var(--linha);border-radius:20px;padding:16px;margin-bottom:16px;box-shadow:0 18px 40px rgba(0,0,0,.55)}
+.painel h2{font-size:15px;letter-spacing:.12em;color:var(--ouro2);margin-bottom:10px}
+label{font-size:12px;color:var(--mut);display:block;margin:10px 0 4px}
+input,select,textarea{width:100%;background:#0a0a0e;border:1px solid var(--linha);border-radius:12px;color:var(--prata);padding:12px;font-size:16px}
+button{cursor:pointer;border:0;border-radius:12px;padding:13px 16px;font-size:15px;font-weight:700}
+.ouro{background:linear-gradient(180deg,var(--ouro2),var(--ouro));color:#171204;width:100%;margin-top:14px}
+.fantasma{background:#17171e;color:var(--prata);border:1px solid var(--linha)}
+.cats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.cat{background:#0c0c10;border:1px solid var(--linha);border-radius:14px;padding:12px 4px;text-align:center;color:var(--prata);font-size:13px}
+.cat b{display:block;font-size:22px;margin-bottom:4px}
+.cat.ativa{border-color:var(--ouro);color:var(--ouro2);box-shadow:0 0 0 1px var(--ouro) inset}
+.radarbox{position:relative;display:flex;justify-content:center;padding:8px 0 2px}
+canvas#radar{width:min(88vw,420px);height:min(88vw,420px)}
+#btnGiro{position:absolute;right:4px;bottom:8px;padding:8px 12px;font-size:12px}
+.discoWrap{perspective:900px;display:flex;justify-content:center;margin:6px 0 2px}
+.disco{width:min(88vw,420px);height:min(88vw,420px);border-radius:50%;position:relative;transform-style:preserve-3d;transform:rotateX(58deg);background:radial-gradient(circle,#191922 0 18%,#101017 19% 38%,#17171f 39% 58%,#0d0d12 59% 78%,#14141b 79% 100%);border:2px solid #3a3220;box-shadow:0 30px 60px rgba(0,0,0,.7),0 0 60px rgba(212,175,55,.12) inset;animation:gira 26s linear infinite}
+.disco.parado{animation-play-state:paused}
+@keyframes gira{to{transform:rotateX(58deg) rotateZ(360deg)}}
+.disco .obj{position:absolute;transform:translate(-50%,-50%) rotateX(-58deg);font-size:30px;filter:drop-shadow(0 8px 10px rgba(0,0,0,.7));text-align:center}
+.disco .obj small{display:block;font-size:9px;letter-spacing:.08em;color:var(--ouro2);background:rgba(0,0,0,.55);border:1px solid #3a3220;border-radius:6px;padding:1px 5px;margin-top:1px}
+.lugar{border:1px solid var(--linha);border-radius:16px;padding:14px;margin-bottom:10px;background:#0c0c10}
+.lugar h3{font-size:16px;color:#fff}
+.lugar p{font-size:13px;color:var(--mut);margin-top:4px;line-height:1.45}
+.lugar .acoes{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.lugar a{color:var(--ouro2);text-decoration:none;border:1px solid #3a3220;border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600}
+#status{text-align:center;color:var(--mut);font-size:13px;min-height:18px;margin:8px 0}
+#roteiro{white-space:pre-wrap;line-height:1.6;font-size:15px}
+.chip{display:inline-block;border:1px solid #3a3220;color:var(--ouro2);border-radius:999px;padding:3px 10px;font-size:11px;letter-spacing:.08em;margin-bottom:8px}
+.linha2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:520px){.cats{grid-template-columns:repeat(4,1fr)}.linha2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>RADAR PVSR</h1>
+  <p class="sub">Qualquer lugar para ir — pela sua localização ou pelo que você descrever</p>
+
+  <section class="painel">
+    <div class="radarbox">
+      <canvas id="radar" width="840" height="840" aria-label="Radar varrendo lugares"></canvas>
+      <button id="btnGiro" class="fantasma" type="button">Parar giro</button>
+    </div>
+    <div class="discoWrap"><div class="disco" id="disco" aria-hidden="true"></div></div>
+    <p id="status">Toque numa categoria ou descreva o que procura.</p>
+    <div class="cats" id="cats"></div>
+    <label for="descricao">Ou descreva do seu jeito</label>
+    <input id="descricao" placeholder="Ex.: motel com hidro até 250 no ABC, bar em casal na Paulista…">
+    <label for="cidade">Sua cidade ou bairro (ponto de partida)</label>
+    <input id="cidade" placeholder="Ex.: Santo André, Paulista, Barra Funda…">
+    <button class="ouro" id="btnBuscar" type="button">Varrer o radar</button>
+  </section>
+
+  <section class="painel" id="painelRoteiro">
+    <span class="chip">ROTEIRO AUTOMÁTICO COM IA</span>
+    <h2>ELE MONTA O ROTEIRO PRA VOCÊ</h2>
+    <p style="color:var(--mut);font-size:13px;line-height:1.5">Coloque pra onde vai: a IA faz sozinha o roteiro do que fazer e de onde ir, só com lugares reais achados no radar.</p>
+    <label for="destino">Pra onde você vai?</label>
+    <input id="destino" placeholder="Ex.: Paulista, Santo André, Campos do Jordão…">
+    <div class="linha2">
+      <div><label for="clima">Clima do passeio</label>
+      <select id="clima"><option>Romântico</option><option>Animado / noite</option><option>Família</option><option>Turístico</option><option>Gastronômico</option><option>Relax</option></select></div>
+      <div><label for="companhia">Companhia</label>
+      <select id="companhia"><option>Sozinho</option><option selected>Acompanhado (2)</option><option>Grupo (+3)</option></select></div>
+    </div>
+    <button class="ouro" id="btnRoteiro" type="button">Montar meu roteiro com IA</button>
+    <div id="roteiro" style="margin-top:14px"></div>
+    <label for="troca">Quer trocar uma parada? Peça do seu jeito</label>
+    <input id="troca" placeholder="Ex.: troca o bar por um lugar mais romântico e barato">
+    <button class="fantasma" id="btnTroca" type="button" style="width:100%;margin-top:10px">Trocar parada com IA</button>
+  </section>
+
+  <section class="painel">
+    <h2>LUGARES ACHADOS</h2>
+    <div id="resultados"><p style="color:var(--mut);font-size:14px">Nenhuma varredura ainda. Preço, nota e horário só aparecem quando divulgados — nunca inventados.</p></div>
+  </section>
+  <p class="sub">PVSR HOLDING TECH · lugares reais via OpenStreetMap</p>
+</div>
+
+<script>
+const CATS=[
+ {id:'comer',nome:'Comer',icone:'🍽️',obj:'🍽️',q:'["amenity"~"restaurant|fast_food|cafe"]'},
+ {id:'motel',nome:'Motel',icone:'🛏️',obj:'🏩',q:'["tourism"~"motel|hotel"]'},
+ {id:'lazer',nome:'Lazer',icone:'🎡',obj:'🎡',q:'["leisure"~"park|stadium|sports_centre"]'},
+ {id:'comprar',nome:'Comprar',icone:'🛍️',obj:'🛍️',q:'["shop"~"mall|department_store|supermarket"]'},
+ {id:'balada',nome:'Balada',icone:'🪩',obj:'🪩',q:'["amenity"~"nightclub"]'},
+ {id:'bares',nome:'Bares',icone:'🍺',obj:'🍺',q:'["amenity"~"bar|pub|biergarten"]'},
+ {id:'shows',nome:'Shows',icone:'🎤',obj:'🎤',q:'["amenity"~"theatre|arts_centre|cinema"]'},
+ {id:'turistico',nome:'Turístico',icone:'🏛️',obj:'🏛️',q:'["tourism"~"attraction|museum|viewpoint"]'}
+];
+let catAtiva='comer', origem=null, lugares=[], girando=true, varrendo=false, angulo=0;
+const $=id=>document.getElementById(id);
+const catsEl=$('cats'), disco=$('disco');
+CATS.forEach((c,i)=>{
+  const b=document.createElement('button');b.type='button';b.className='cat'+(i===0?' ativa':'');
+  b.innerHTML=`<b>${c.icone}</b>${c.nome}`;
+  b.onclick=()=>{catAtiva=c.id;document.querySelectorAll('.cat').forEach(x=>x.classList.remove('ativa'));b.classList.add('ativa');buscar();};
+  catsEl.appendChild(b);
+  const a=i/CATS.length*Math.PI*2, r=36;
+  const o=document.createElement('div');o.className='obj';
+  o.style.left=(50+Math.cos(a)*r)+'%';o.style.top=(50+Math.sin(a)*r)+'%';
+  o.innerHTML=`${c.obj}<small>${c.nome.toUpperCase()}</small>`;disco.appendChild(o);
+});
+$('btnGiro').onclick=()=>{girando=!girando;disco.classList.toggle('parado',!girando);$('btnGiro').textContent=girando?'Parar giro':'Girar';};
+// Radar 2D varrendo
+const cv=$('radar'),ctx=cv.getContext('2d');
+function desenha(){
+  const W=cv.width,C=W/2;ctx.clearRect(0,0,W,W);
+  for(let i=1;i<=4;i++){ctx.beginPath();ctx.arc(C,C,C*i/4-6,0,7);ctx.strokeStyle='rgba(212,175,55,.28)';ctx.lineWidth=2;ctx.stroke();}
+  ctx.strokeStyle='rgba(212,175,55,.18)';
+  ctx.beginPath();ctx.moveTo(C,10);ctx.lineTo(C,W-10);ctx.moveTo(10,C);ctx.lineTo(W-10,C);ctx.stroke();
+  if(girando)angulo+=(varrendo?0.045:0.016);
+  const g=ctx.createConicGradient?null:null;
+  for(let i=0;i<46;i++){const a=angulo-i*0.012;ctx.beginPath();ctx.moveTo(C,C);
+    ctx.arc(C,C,C-8,a,a+0.014);ctx.closePath();
+    ctx.fillStyle=`rgba(243,214,123,${0.20*(1-i/46)})`;ctx.fill();}
+  ctx.fillStyle='#f3d67b';ctx.beginPath();ctx.arc(C,C,9,0,7);ctx.fill();
+  lugares.slice(0,18).forEach((l,i)=>{
+    const d=Math.min(1,(l.distanciaKm||3)/12),a=(l.rumo||i*0.7);
+    const x=C+Math.cos(a)*d*(C-30),y=C+Math.sin(a)*d*(C-30);
+    const brilho=Math.max(0,1-Math.abs(((angulo-a)%(Math.PI*2)+Math.PI*3)%(Math.PI*2)-Math.PI)/1.2);
+    ctx.fillStyle=`rgba(255,226,140,${0.45+0.55*brilho})`;
+    ctx.beginPath();ctx.arc(x,y,7+4*brilho,0,7);ctx.fill();
+    ctx.fillStyle='#171204';ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.fillText(String(i+1),x,y+4);
+  });
+  requestAnimationFrame(desenha);
+}
+desenha();
+function status(t){$('status').textContent=t;}
+function distKm(a,b){const R=6371,dLa=(b.lat-a.lat)*Math.PI/180,dLo=(b.lon-a.lon)*Math.PI/180;
+  const s=Math.sin(dLa/2)**2+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLo/2)**2;
+  return 2*R*Math.asin(Math.sqrt(s));}
+function rumo(a,b){return Math.atan2(b.lat-a.lat,b.lon-a.lon);}
+async function geocodificar(texto){
+  const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q='+encodeURIComponent(texto));
+  const j=await r.json(); if(!j.length)throw new Error('lugar não achado');
+  return {lat:+j[0].lat,lon:+j[0].lon,nome:j[0].display_name.split(',').slice(0,2).join(',')};
+}
+function pegarLocalizacao(){
+  return new Promise((ok,nao)=>{
+    if(!navigator.geolocation)return nao(new Error('sem geolocalização'));
+    navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude,nome:'sua localização'}),
+      ()=>nao(new Error('localização não liberada')),{timeout:6000,maximumAge:600000});
+  });
+}
+async function resolverOrigem(textoCidade){
+  if(textoCidade&&textoCidade.trim())return geocodificar(textoCidade.trim()+', Brasil');
+  try{return await pegarLocalizacao();}catch(e){
+    const salvo=localStorage.getItem('radar-cidade');
+    if(salvo)return geocodificar(salvo+', Brasil');
+    throw new Error('Localização não liberada. Escreva a cidade no campo “Sua cidade ou bairro”.');
+  }
+}
+async function overpass(lat,lon,filtro,raio){
+  const q=`[out:json][timeout:20];(node${filtro}(around:${raio},${lat},${lon});way${filtro}(around:${raio},${lat},${lon}););out center 40;`;
+  const servidores=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+  const tentativas=servidores.map(s=>fetch(s,{method:'POST',body:'data='+encodeURIComponent(q)}).then(r=>{if(!r.ok)throw 0;return r.json();}));
+  return Promise.any(tentativas);
+}
+function interpretar(desc){
+  const d=(desc||'').toLowerCase();
+  const mapa=[['motel','motel'],['hotel','motel'],['balada','balada'],['bar','bares'],['show','shows'],['teatro','shows'],['cinema','shows'],['shopping','comprar'],['mercado','comprar'],['comprar','comprar'],['parque','lazer'],['lazer','lazer'],['turist','turistico'],['museu','turistico'],['restaurante','comer'],['comer','comer'],['pizza','comer'],['lanche','comer']];
+  for(const [k,v] of mapa)if(d.includes(k))return v;
+  return catAtiva;
+}
+async function buscar(destinoTexto){
+  varrendo=true;status('Varrendo o radar…');
+  try{
+    const desc=$('descricao').value;
+    if(desc.trim())catAtiva=interpretar(desc);
+    const cat=CATS.find(c=>c.id===catAtiva);
+    origem=await resolverOrigem(destinoTexto||$('cidade').value);
+    if($('cidade').value.trim())localStorage.setItem('radar-cidade',$('cidade').value.trim());
+    let dados=await overpass(origem.lat,origem.lon,cat.q,6000);
+    if(!dados.elements?.length)dados=await overpass(origem.lat,origem.lon,cat.q,15000);
+    lugares=(dados.elements||[]).filter(e=>e.tags?.name).map(e=>{
+      const lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;
+      const t=e.tags;
+      const end=[t['addr:street'],t['addr:housenumber'],t['addr:suburb']].filter(Boolean).join(', ');
+      return {nome:t.name,categoria:cat.nome,lat,lon,endereco:end||'endereço não informado',
+        horario:t.opening_hours||'não informado',telefone:t.phone||t['contact:phone']||'',
+        site:t.website||t['contact:website']||'',
+        distanciaKm:lat!=null?distKm(origem,{lat,lon}):null,
+        rumo:lat!=null?rumo(origem,{lat,lon}):Math.random()*6.28};
+    }).sort((a,b)=>(a.distanciaKm??99)-(b.distanciaKm??99)).slice(0,30);
+    mostrar(cat);
+    status(lugares.length?`${lugares.length} lugares de ${cat.nome} perto de ${origem.nome}.`:`Nenhum lugar de ${cat.nome} achado perto de ${origem.nome}. Tente outra categoria ou cidade.`);
+    return lugares;
+  }catch(e){status(e.message||'Não consegui varrer agora. Tente de novo.');return [];}
+  finally{varrendo=false;}
+}
+function mostrar(cat){
+  $('resultados').innerHTML=lugares.length?lugares.map((l,i)=>`
+   <article class="lugar"><h3>${i+1}. ${l.nome}</h3>
+   <p>${l.categoria} · ${l.distanciaKm!=null?l.distanciaKm.toFixed(1).replace('.',',')+' km':'distância não informada'}<br>
+   ${l.endereco}<br>Horário: ${l.horario} · Preço: não divulgado · Nota: não divulgada</p>
+   <div class="acoes">
+     <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${l.lat},${l.lon}">Como chegar</a>
+     ${l.telefone?`<a href="tel:${l.telefone.replace(/[^+\d]/g,'')}">Ligar</a>`:''}
+     ${l.site?`<a target="_blank" rel="noopener" href="${l.site.startsWith('http')?l.site:'https://'+l.site}">Site</a>`:''}
+   </div></article>`).join('')
+  :'<p style="color:var(--mut)">Nada achado nessa varredura.</p>';
+}
+async function chamarIA(corpo){
+  const r=await fetch('/api/ia',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)});
+  return r.json();
+}
+async function coletarParaRoteiro(destino){
+  const filtros=['comer','bares','turistico','lazer','shows'];
+  const todos=[];
+  for(const id of filtros){
+    catAtiva=id;const achados=await buscar(destino);todos.push(...achados.slice(0,6));
+  }
+  return todos;
+}
+$('btnBuscar').onclick=()=>buscar();
+$('btnRoteiro').onclick=async()=>{
+  const destino=$('destino').value.trim();
+  if(!destino){$('roteiro').textContent='Coloque pra onde você vai que a IA monta o roteiro.';return;}
+  $('roteiro').textContent='A IA está varrendo lugares reais e montando seu roteiro…';
+  const achados=await coletarParaRoteiro(destino);
+  if(!achados.length){$('roteiro').textContent='Não achei lugares reais suficientes nesse destino. Confira o nome da cidade/bairro e tente de novo.';return;}
+  try{
+    const resp=await chamarIA({tarefa:'roteiro',destino,clima:$('clima').value,companhia:$('companhia').value,lugares:achados});
+    $('roteiro').textContent=resp.texto||'Sem resposta da IA agora.';
+  }catch(e){$('roteiro').textContent='A IA não respondeu agora. Os lugares reais achados estão na lista abaixo.';}
+};
+$('btnTroca').onclick=async()=>{
+  const pedido=$('troca').value.trim();
+  if(!pedido){$('roteiro').textContent='Escreva o que quer trocar que a IA sugere outra parada.';return;}
+  $('roteiro').textContent='A IA está procurando a troca…';
+  try{
+    const resp=await chamarIA({tarefa:'trocar',pedido,destino:$('destino').value||$('cidade').value,companhia:$('companhia').value,lugares});
+    $('roteiro').textContent=resp.texto||'Sem resposta da IA agora.';
+  }catch(e){$('roteiro').textContent='A IA não respondeu agora. Tente de novo em instantes.';}
+};
+</script>
+</body>
+</html>

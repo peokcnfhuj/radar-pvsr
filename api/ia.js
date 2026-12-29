@@ -16,16 +16,18 @@ export default async function handler(req, res) {
     return res.status(200).json({ semChave: true, texto: 'A IA ainda não foi ligada neste site: falta cadastrar a chave gratuita do Gemini (GEMINI_API_KEY) nas variáveis de ambiente da Vercel. A busca de lugares continua funcionando normalmente.' });
   }
   if (geminiKey) {
-    try {
-      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
-      });
-      const j = await r.json();
-      const texto = j?.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
-      if (r.ok && texto) return res.status(200).json({ fonte: 'Gemini', texto });
-    } catch (e) { /* cai para o fallback */ }
+    for (const modelo of ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite']) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        });
+        const j = await r.json();
+        const texto = j?.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
+        if (r.ok && texto) return res.status(200).json({ fonte: 'Gemini', texto });
+      } catch (e) { /* tenta o próximo modelo */ }
+    }
   }
   if (groqKey) {
     try {

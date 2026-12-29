@@ -89,6 +89,14 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 <div class="wrap">
   <h1>RADAR PVSR</h1>
   <p class="sub">Qualquer lugar para ir — pela sua localização ou pelo que você descrever</p>
+  <nav aria-label="Navegação principal" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 0 16px">
+    <a href="index.html" style="color:var(--prata);text-decoration:none;border:1px solid var(--linha);border-radius:999px;padding:8px 14px;font-size:14px;background:rgba(18,18,24,.88)">Radar</a>
+    <a href="blog/" style="color:var(--prata);text-decoration:none;border:1px solid var(--linha);border-radius:999px;padding:8px 14px;font-size:14px;background:rgba(18,18,24,.88)">Blog e guias</a>
+    <a href="sobre.html" style="color:var(--prata);text-decoration:none;border:1px solid var(--linha);border-radius:999px;padding:8px 14px;font-size:14px;background:rgba(18,18,24,.88)">Sobre</a>
+    <a href="contato.html" style="color:var(--prata);text-decoration:none;border:1px solid var(--linha);border-radius:999px;padding:8px 14px;font-size:14px;background:rgba(18,18,24,.88)">Contato</a>
+    <a href="privacidade.html" style="color:var(--prata);text-decoration:none;border:1px solid var(--linha);border-radius:999px;padding:8px 14px;font-size:14px;background:rgba(18,18,24,.88)">Privacidade</a>
+    <a href="termos.html" style="color:var(--prata);text-decoration:none;border:1px solid var(--linha);border-radius:999px;padding:8px 14px;font-size:14px;background:rgba(18,18,24,.88)">Termos</a>
+  </nav>
 
   <section class="painel" id="painelLivre">
     <span class="chip">BUSCA LIVRE COM IA</span>
@@ -155,7 +163,11 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
     <div id="ideiasResultado"></div>
     <div id="resultados" style="margin-top:14px"><p style="color:var(--mut);font-size:14px">Nenhuma varredura ainda. Preço, nota e horário só aparecem quando divulgados — nunca inventados.</p></div>
   </section>
-  <p class="sub">PVSR HOLDING TECH · lugares reais via OpenStreetMap</p>
+  <div aria-label="Espaço reservado para anúncio" style="border:1px dashed rgba(212,175,55,.55);border-radius:16px;padding:22px 14px;text-align:center;color:var(--mut);font-size:13px;margin:4px 0 16px;background:rgba(212,175,55,.04)">Espaço para anúncio (aguardando aprovação AdSense)</div>
+  <footer style="text-align:center;color:var(--mut);font-size:13px;line-height:2">
+    <a href="blog/" style="color:var(--mut);text-decoration:none;margin:0 7px">Blog</a>·<a href="sobre.html" style="color:var(--mut);text-decoration:none;margin:0 7px">Sobre</a>·<a href="contato.html" style="color:var(--mut);text-decoration:none;margin:0 7px">Contato</a>·<a href="privacidade.html" style="color:var(--mut);text-decoration:none;margin:0 7px">Privacidade</a>·<a href="termos.html" style="color:var(--mut);text-decoration:none;margin:0 7px">Termos de Uso</a>
+    <br>PVSR HOLDING TECH · lugares reais via OpenStreetMap
+  </footer>
 </div>
 
 <div id="iaTrabalhando" role="status" aria-live="polite" aria-hidden="true">

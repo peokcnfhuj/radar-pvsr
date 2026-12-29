@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://radar-pvsr.vercel.app/sitemap.xml

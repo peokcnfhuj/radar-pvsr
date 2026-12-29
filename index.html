@@ -40,6 +40,12 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 .lugar .acoes{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .lugar a{color:var(--ouro2);text-decoration:none;border:1px solid #3a3220;border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600}
 #status{text-align:center;color:var(--mut);font-size:13px;min-height:18px;margin:8px 0}
+#ideiasResultado{white-space:pre-wrap;line-height:1.6;font-size:15px;overflow-wrap:anywhere;margin-top:14px}
+.lugar button{color:var(--ouro2);background:none;border:1px solid #3a3220;border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600;cursor:pointer}
+.lugar button.sel{background:var(--ouro);color:#1a1405;border-color:var(--ouro)}
+#livreResultado{white-space:pre-wrap;line-height:1.6;font-size:15px;overflow-wrap:anywhere;margin-top:14px}
+.exemplos{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.exemplos button{border:1px solid #3a3220;background:#14120c;color:var(--ouro2);border-radius:999px;padding:7px 12px;font-size:12px;cursor:pointer}
 #roteiro{white-space:pre-wrap;line-height:1.6;font-size:15px;overflow-wrap:anywhere}
 .chip{display:inline-block;border:1px solid #3a3220;color:var(--ouro2);border-radius:999px;padding:3px 10px;font-size:11px;letter-spacing:.08em;margin-bottom:8px;max-width:100%}
 .linha2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
@@ -55,6 +61,21 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 <div class="wrap">
   <h1>RADAR PVSR</h1>
   <p class="sub">Qualquer lugar para ir — pela sua localização ou pelo que você descrever</p>
+
+  <section class="painel" id="painelLivre">
+    <span class="chip">BUSCA LIVRE COM IA</span>
+    <h2>PESQUISE DO SEU JEITO</h2>
+    <p style="color:var(--mut);font-size:13px;line-height:1.5">Fala livre que a IA entende: categoria, comodidades, preço e companhia. Ela cruza lugares reais com o site oficial de cada um e diz o que foi <b>confirmado</b> e o que <b>não foi divulgado</b> — nunca inventa.</p>
+    <label for="livre">O que você procura?</label>
+    <input id="livre" placeholder="Ex.: encontre um motel bom com hidro, piscina e churrasqueira e com avaliações boas">
+    <div class="exemplos">
+      <button type="button" data-ex="encontre um motel bom com hidro e piscina e churrasqueira e com avaliações boas">Motel com hidro + piscina + churrasqueira</button>
+      <button type="button" data-ex="bar romântico em casal até 150 com música ao vivo">Bar romântico em casal</button>
+      <button type="button" data-ex="restaurante bom e barato para grupo com estacionamento">Restaurante bom e barato</button>
+    </div>
+    <button class="ouro" id="btnLivre" type="button">Buscar com IA</button>
+    <div id="livreResultado"></div>
+  </section>
 
   <section class="painel">
     <div class="radarbox">
@@ -95,7 +116,16 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 
   <section class="painel">
     <h2>LUGARES ACHADOS</h2>
-    <div id="resultados"><p style="color:var(--mut);font-size:14px">Nenhuma varredura ainda. Preço, nota e horário só aparecem quando divulgados — nunca inventados.</p></div>
+    <span class="chip">IDEIAS E COMPARAÇÃO COM IA</span>
+    <label for="ideiaPedido">Pergunte livre sobre um lugar</label>
+    <input id="ideiaPedido" placeholder="Ex.: o que posso fazer de diferente nesse motel com minha parceira?">
+    <p style="color:var(--mut);font-size:12px;line-height:1.5">Toque em “Ideias aqui” num lugar, ou marque 2 lugares em “Comparar” e peça a comparação lado a lado. A IA usa só o que o lugar confirma oferecer — o resto ela marca como ideia, sem inventar.</p>
+    <div class="linha2">
+      <button class="ouro" id="btnIdeias" type="button">Ideias com IA</button>
+      <button class="ouro" id="btnComparar" type="button">Comparar os 2 marcados</button>
+    </div>
+    <div id="ideiasResultado"></div>
+    <div id="resultados" style="margin-top:14px"><p style="color:var(--mut);font-size:14px">Nenhuma varredura ainda. Preço, nota e horário só aparecem quando divulgados — nunca inventados.</p></div>
   </section>
   <p class="sub">PVSR HOLDING TECH · lugares reais via OpenStreetMap</p>
 </div>
@@ -112,7 +142,7 @@ const CATS=[
  {id:'shows',nome:'Shows',icone:'🎤',cor:0xe04a4a,q:'["amenity"~"theatre|arts_centre|cinema"]'},
  {id:'turistico',nome:'Turístico',icone:'🏛️',cor:0xe8dcc0,q:'["tourism"~"attraction|museum|viewpoint"]'}
 ];
-let catAtiva='comer', origem=null, lugares=[], girando=true, varrendo=false, angulo=0;
+let catAtiva='comer', origem=null, lugares=[], girando=true, varrendo=false, angulo=0, compararSel=[], ideiaLugar=null;
 const $=id=>document.getElementById(id);
 const catsEl=$('cats');
 CATS.forEach((c,i)=>{
@@ -136,8 +166,29 @@ if(localStorage.getItem('radar-giro')==='0')$('btnGiro').click();
 
 /* ============ RADAR 2D ESTILIZADO ============ */
 const cv=$('radar'),ctx=cv.getContext('2d');
-let ecos=[];
+let ecos=[], ultimoEco=0, revelacaoInicio=0, radarVisivel=true;
+const movimentoReduzido=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(window.IntersectionObserver)new IntersectionObserver(e=>{radarVisivel=e[0].isIntersecting;}).observe(cv);
+// ao achar os lugares, eles surgem um a um no radar (anel fechando + mira travando)
+function iniciarRevelacao(){revelacaoInicio=performance.now();ecos=[];}
+cv.addEventListener('click',ev=>{
+  const r=cv.getBoundingClientRect(),W=cv.width,C=W/2,R=C-46;
+  const mx=(ev.clientX-r.left)*W/r.width,my=(ev.clientY-r.top)*W/r.height;
+  let melhor=-1,menor=1e9;
+  lugares.slice(0,18).forEach((l,i)=>{
+    const d=Math.min(1,(l.distanciaKm||3)/12),a=(l.rumo||i*0.7);
+    const x=C+Math.cos(a)*d*(R-26),y=C+Math.sin(a)*d*(R-26);
+    const dist=Math.hypot(mx-x,my-y);
+    if(dist<menor){menor=dist;melhor=i;}
+  });
+  if(melhor>=0&&menor<44){
+    const card=$('lugar-'+melhor);
+    if(card){card.scrollIntoView({behavior:'smooth',block:'center'});
+      card.style.outline='2px solid #d4af37';setTimeout(()=>card.style.outline='',1600);}
+  }
+});
 function desenhaRadar(t){
+  if(!radarVisivel){requestAnimationFrame(desenhaRadar);return;}
   const W=cv.width,C=W/2,R=C-46;
   ctx.clearRect(0,0,W,W);
   // fundo do mostrador
@@ -174,38 +225,87 @@ function desenhaRadar(t){
   ctx.beginPath();ctx.moveTo(C-R*.707,C-R*.707);ctx.lineTo(C+R*.707,C+R*.707);
   ctx.moveTo(C+R*.707,C-R*.707);ctx.lineTo(C-R*.707,C+R*.707);
   ctx.strokeStyle='rgba(212,175,55,.1)';ctx.stroke();
-  // varredura com brilho
-  if(girando||varrendo)angulo+=(varrendo?0.05:0.017);
+  // varredura com brilho (procurando: gira mais rápido e com rastro mais forte)
+  if(girando||varrendo)angulo+=(varrendo?0.062:0.017);
+  const forca=varrendo?0.42:0.26;
   for(let i=0;i<60;i++){
     const a=angulo-i*0.011;
     ctx.beginPath();ctx.moveTo(C,C);ctx.arc(C,C,R,a,a+0.013);ctx.closePath();
-    ctx.fillStyle=`rgba(243,214,123,${0.26*Math.pow(1-i/60,1.6)})`;ctx.fill();
+    ctx.fillStyle=`rgba(243,214,123,${forca*Math.pow(1-i/60,1.6)})`;ctx.fill();
   }
-  ctx.save();ctx.shadowColor='rgba(243,214,123,.95)';ctx.shadowBlur=18;
+  ctx.save();ctx.shadowColor='rgba(243,214,123,.95)';ctx.shadowBlur=varrendo?26:18;
   ctx.beginPath();ctx.moveTo(C,C);
   ctx.lineTo(C+Math.cos(angulo)*R,C+Math.sin(angulo)*R);
-  ctx.strokeStyle='#ffe9a8';ctx.lineWidth=3.5;ctx.stroke();ctx.restore();
-  // ecos expandindo
-  if(varrendo&&Math.random()<0.05)ecos.push({r:12,a:0.5});
-  ecos=ecos.filter(e=>e.a>0.02);
-  ecos.forEach(e=>{e.r+=3.2;e.a*=0.965;
+  ctx.strokeStyle='#ffe9a8';ctx.lineWidth=varrendo?4.5:3.5;ctx.stroke();ctx.restore();
+  // procurando: anel tracejado girando ao contrário + arcos de busca
+  if(varrendo){
+    ctx.save();ctx.translate(C,C);ctx.rotate(-t/900);
+    ctx.setLineDash([26,18]);ctx.beginPath();ctx.arc(0,0,R*0.72,0,7);
+    ctx.strokeStyle='rgba(243,214,123,.5)';ctx.lineWidth=3;ctx.stroke();
+    ctx.setLineDash([10,26]);ctx.beginPath();ctx.arc(0,0,R*0.45,0,7);
+    ctx.strokeStyle='rgba(243,214,123,.35)';ctx.stroke();ctx.restore();
+  }
+  // ecos/pulsos expandindo do centro (ritmo fixo, sem depender de sorteio)
+  if(varrendo&&t-ultimoEco>420){ultimoEco=t;ecos.push({r:12,a:0.55});}
+  ecos=ecos.filter(e=>e.a>0.02&&e.r<R+10);
+  ecos.forEach(e=>{e.r+=varrendo?4.4:3.2;e.a*=0.968;
     ctx.beginPath();ctx.arc(C,C,e.r,0,7);
     ctx.strokeStyle=`rgba(243,214,123,${e.a})`;ctx.lineWidth=2.5;ctx.stroke();});
-  // pinos numerados dos lugares
+  // pinos numerados: surgem um a um ao achar, com anel fechando e mira travando;
+  // depois de localizados, acendem toda vez que o feixe passa
   lugares.slice(0,18).forEach((l,i)=>{
     const d=Math.min(1,(l.distanciaKm||3)/12),a=(l.rumo||i*0.7);
     const x=C+Math.cos(a)*d*(R-26),y=C+Math.sin(a)*d*(R-26);
-    let dif=((angulo-a)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
+    const idade=movimentoReduzido?9999:(t-revelacaoInicio-i*170);
+    if(idade<0)return; // ainda não foi achado nesta varredura
+    const dif=((angulo-a)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
     const brilho=Math.max(0,1-dif/1.4);
+    const p=Math.min(1,idade/520); // progresso da localização 0→1
+    const ease=1-Math.pow(1-p,3);
+    // anel fechando sobre o local (de fora para dentro)
+    if(p<1){
+      const raioAnel=58-38*ease;
+      ctx.save();ctx.shadowColor='rgba(255,226,140,.95)';ctx.shadowBlur=16;
+      ctx.beginPath();ctx.arc(x,y,raioAnel,0,7);
+      ctx.strokeStyle=`rgba(255,233,168,${0.95-0.35*p})`;ctx.lineWidth=3.5;ctx.stroke();ctx.restore();
+      // mira: 4 cantos girando de leve até travar no pino
+      ctx.save();ctx.translate(x,y);ctx.rotate((1-ease)*0.7);
+      ctx.strokeStyle=`rgba(243,214,123,${0.55+0.45*ease})`;ctx.lineWidth=3.5;ctx.lineCap='round';
+      const m=raioAnel+9,braco=15;
+      [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([sx,sy])=>{
+        ctx.beginPath();
+        ctx.moveTo(sx*m,sy*(m-braco));ctx.lineTo(sx*m,sy*m);ctx.lineTo(sx*(m-braco),sy*m);
+        ctx.stroke();
+      });
+      ctx.restore();
+      // linha de localização do centro até o lugar
+      ctx.beginPath();ctx.moveTo(C,C);ctx.lineTo(x,y);
+      ctx.strokeStyle=`rgba(243,214,123,${0.4*(1-p)})`;ctx.lineWidth=2;ctx.stroke();
+    }else if(idade<1150){
+      // travou: onda curta saindo do pino localizado
+      const q=(idade-520)/630;
+      ctx.beginPath();ctx.arc(x,y,18+34*q,0,7);
+      ctx.strokeStyle=`rgba(255,226,140,${0.75*(1-q)})`;ctx.lineWidth=3;ctx.stroke();
+    }
+    // halo quando o feixe passa por cima
+    if(brilho>0.55&&p>=1){
+      ctx.beginPath();ctx.arc(x,y,20+10*brilho,0,7);
+      ctx.strokeStyle=`rgba(255,226,140,${0.5*(brilho-0.55)/0.45})`;ctx.lineWidth=2.5;ctx.stroke();
+    }
+    // pino nascendo com leve estouro de escala
+    const escala=p<1?(0.3+0.85*ease):1;
+    const raio=(13+3*brilho)*escala;
     ctx.save();ctx.shadowColor='rgba(255,226,140,.9)';ctx.shadowBlur=8+22*brilho;
-    ctx.fillStyle=`rgba(255,226,140,${0.55+0.45*brilho})`;
-    ctx.beginPath();ctx.arc(x,y,13+3*brilho,0,7);ctx.fill();ctx.restore();
-    ctx.strokeStyle='#8a6d1f';ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,13+3*brilho,0,7);ctx.stroke();
-    ctx.fillStyle='#171204';ctx.font='800 15px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
-    ctx.fillText(String(i+1),x,y+1);
+    ctx.fillStyle=`rgba(255,226,140,${(0.55+0.45*brilho)*Math.min(1,idade/160)})`;
+    ctx.beginPath();ctx.arc(x,y,raio,0,7);ctx.fill();ctx.restore();
+    ctx.strokeStyle='#8a6d1f';ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,raio,0,7);ctx.stroke();
+    if(p>0.45){
+      ctx.fillStyle='#171204';ctx.font='800 15px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(String(i+1),x,y+1);
+    }
   });
-  // centro pulsante
-  const pulso=10+3*Math.sin(t/280);
+  // centro pulsante (procurando: pulso maior e mais rápido)
+  const pulso=varrendo?12+5*Math.sin(t/130):10+3*Math.sin(t/280);
   ctx.save();ctx.shadowColor='rgba(243,214,123,1)';ctx.shadowBlur=26;
   ctx.fillStyle='#ffe9a8';ctx.beginPath();ctx.arc(C,C,pulso,0,7);ctx.fill();ctx.restore();
   ctx.fillStyle='#8a6d1f';ctx.beginPath();ctx.arc(C,C,4,0,7);ctx.fill();
@@ -619,12 +719,68 @@ async function overpass(lat,lon,filtro,raio){
 }
 function interpretar(desc){
   const d=(desc||'').toLowerCase();
-  const mapa=[['motel','motel'],['hotel','motel'],['balada','balada'],['bar','bares'],['show','shows'],['teatro','shows'],['cinema','shows'],['shopping','comprar'],['mercado','comprar'],['comprar','comprar'],['parque','lazer'],['lazer','lazer'],['turist','turistico'],['museu','turistico'],['restaurante','comer'],['comer','comer'],['pizza','comer'],['lanche','comer']];
+  const mapa=[['motel','motel'],['hotel','motel'],['pousada','motel'],['hospedagem','motel'],['churrascaria','comer'],['jantar','comer'],['almoço','comer'],['almoco','comer'],['cafeteria','comer'],['padaria','comer'],['boteco','bares'],['cerveja','bares'],['balada','balada'],['festa','balada'],['academia','lazer'],['spa','lazer'],['balada','balada'],['bar','bares'],['show','shows'],['teatro','shows'],['cinema','shows'],['shopping','comprar'],['mercado','comprar'],['comprar','comprar'],['parque','lazer'],['lazer','lazer'],['turist','turistico'],['museu','turistico'],['restaurante','comer'],['comer','comer'],['pizza','comer'],['lanche','comer']];
   for(const [k,v] of mapa)if(d.includes(k))return v;
   return catAtiva;
 }
+
+const COMODIDADES=[
+ ['hidro',['hidro','hidromassagem','banheira de hidromassagem','jacuzzi']],
+ ['piscina',['piscina','swimming_pool','pool']],
+ ['churrasqueira',['churrasqueira','churrasco','barbecue','bbq']],
+ ['sauna',['sauna']],
+ ['banheira',['banheira']],
+ ['café da manhã',['cafe da manha','café da manhã','breakfast']],
+ ['estacionamento',['estacionamento','parking','garagem']],
+ ['ar-condicionado',['ar-condicionado','ar condicionado','air_conditioning']],
+ ['teto solar',['teto solar','teto retratil','teto retrátil']],
+ ['música ao vivo',['musica ao vivo','música ao vivo','live music']],
+ ['wi-fi',['wi-fi','wifi','internet']],
+ ['acessível',['acessivel','acessível','wheelchair']]
+];
+function comodidadesOSM(t){
+  const texto=Object.entries(t).map(([k,v])=>k+' '+v).join(' ').toLowerCase();
+  const achadas=[];
+  for(const [nome,termos] of COMODIDADES)if(termos.some(x=>texto.includes(x)))achadas.push(nome);
+  if(t.swimming_pool==='yes'&&!achadas.includes('piscina'))achadas.push('piscina');
+  if(t.sauna==='yes'&&!achadas.includes('sauna'))achadas.push('sauna');
+  if(t.wheelchair==='yes'&&!achadas.includes('acessível'))achadas.push('acessível');
+  if(t.internet_access&&!achadas.includes('wi-fi'))achadas.push('wi-fi');
+  return achadas;
+}
+function interpretarLivre(pedido){
+  const d=' '+pedido.toLowerCase()+' ';
+  const comodidades=COMODIDADES.filter(([,termos])=>termos.some(x=>d.includes(x))).map(([n])=>n);
+  const preco=(d.match(/(?:até|ate|maximo|máximo|teto de)\s*(?:r\$\s*)?(\d{2,5})/)||[])[1]||'';
+  const companhia=/casal|acompanhad|namorad|esposa|marido|a dois/.test(d)?'Acompanhado (2)':(/grupo|turma|amigos|família|familia/.test(d)?'Grupo (+3)':'');
+  const qualidade=/avalia|nota boa|bem avaliado|bom|ótimo|otimo|melhor|top/.test(d);
+  return {categoria:interpretar(pedido),comodidades,precoMax:preco,companhia,qualidade};
+}
+async function buscarLivre(){
+  const pedido=$('livre').value.trim();
+  const caixa=$('livreResultado');
+  if(!pedido){caixa.textContent='Escreva o que procura, do seu jeito, que a IA busca pra você.';return;}
+  const ent=interpretarLivre(pedido);
+  const cat=CATS.find(c=>c.id===ent.categoria);
+  caixa.textContent='IA entendeu: '+(cat?cat.nome:ent.categoria)
+    +(ent.comodidades.length?' · comodidades: '+ent.comodidades.join(', '):'')
+    +(ent.precoMax?' · até R$ '+ent.precoMax:'')
+    +(ent.companhia?' · '+ent.companhia:'')
+    +(ent.qualidade?' · avaliações boas':'')
+    +'\nVarrendo lugares reais e conferindo o site oficial de cada um…';
+  $('descricao').value=pedido;
+  selecionarCategoria(ent.categoria,false);
+  const achados=await buscar();
+  if(!achados.length){caixa.textContent+='\nNão achei lugares reais dessa categoria perto da origem. Escreva a cidade no campo “Sua cidade ou bairro” e tente de novo.';return;}
+  try{
+    const resp=await chamarIA({tarefa:'livre',pedido,interpretado:ent,companhia:ent.companhia||$('companhia').value,
+      destino:origem?origem.nome:'',lugares:achados.slice(0,14)});
+    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+'):\n':'')+(resp.texto||'Sem resposta da IA agora. Os lugares reais achados estão na lista abaixo.');
+  }catch(e){caixa.textContent='A IA não respondeu agora. Os lugares reais achados estão na lista abaixo — comodidade, nota e preço só valem quando divulgados.';}
+  $('resultados').scrollIntoView({behavior:'smooth',block:'start'});
+}
 async function buscar(destinoTexto){
-  varrendo=true;status('Varrendo o radar…');
+  varrendo=true;revelacaoInicio=Infinity;status('Varrendo o radar…');
   try{
     const desc=$('descricao').value;
     if(desc.trim()&&!destinoTexto)selecionarCategoria(interpretar(desc),false);
@@ -640,27 +796,67 @@ async function buscar(destinoTexto){
       return {nome:t.name,categoria:cat.nome,lat,lon,endereco:end||'endereço não informado',
         horario:t.opening_hours||'não informado',telefone:t.phone||t['contact:phone']||'',
         site:t.website||t['contact:website']||'',
+        comodidades:comodidadesOSM(t),
         distanciaKm:lat!=null?distKm(origem,{lat,lon}):null,
         rumo:lat!=null?rumo(origem,{lat,lon}):Math.random()*6.28};
     }).sort((a,b)=>(a.distanciaKm??99)-(b.distanciaKm??99)).slice(0,30);
+    iniciarRevelacao();
     mostrar(cat);
     if(window.__radar3d)window.__radar3d.lugares();
     status(lugares.length?`${lugares.length} lugares de ${cat.nome} perto de ${origem.nome}.`:`Nenhum lugar de ${cat.nome} achado perto de ${origem.nome}. Tente outra categoria ou cidade.`);
     return lugares;
-  }catch(e){status(e.message||'Não consegui varrer agora. Tente de novo.');return [];}
+  }catch(e){revelacaoInicio=0;status(e.message||'Não consegui varrer agora. Tente de novo.');return [];}
   finally{varrendo=false;}
 }
 function mostrar(cat){
   $('resultados').innerHTML=lugares.length?lugares.map((l,i)=>`
    <article class="lugar" id="lugar-${i}"><h3>${i+1}. ${l.nome}</h3>
    <p>${l.categoria} · ${l.distanciaKm!=null?l.distanciaKm.toFixed(1).replace('.',',')+' km':'distância não informada'}<br>
-   ${l.endereco}<br>Horário: ${l.horario} · Preço: não divulgado · Nota: não divulgada</p>
+   ${l.endereco}<br>${l.comodidades&&l.comodidades.length?'Confirmado no mapa: '+l.comodidades.join(', ')+'<br>':''}Horário: ${l.horario} · Preço: não divulgado · Nota: não divulgada</p>
    <div class="acoes">
      <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${l.lat},${l.lon}">Como chegar</a>
      ${l.telefone?`<a href="tel:${l.telefone.replace(/[^+\d]/g,'')}">Ligar</a>`:''}
      ${l.site?`<a target="_blank" rel="noopener" href="${l.site.startsWith('http')?l.site:'https://'+l.site}">Site</a>`:''}
+     <button type="button" data-ideias="${i}">💡 Ideias aqui</button>
+     <button type="button" data-comp="${i}" class="${compararSel.includes(i)?'sel':''}">${compararSel.includes(i)?'✓ Comparando':'Comparar'}</button>
    </div></article>`).join('')
   :'<p style="color:var(--mut)">Nada achado nessa varredura.</p>';
+  ligarBotoesLugares();
+}
+
+function ligarBotoesLugares(){
+  document.querySelectorAll('[data-ideias]').forEach(b=>b.onclick=()=>{ideiaLugar=+b.dataset.ideias;pedirIdeias();});
+  document.querySelectorAll('[data-comp]').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.comp;
+    compararSel=compararSel.includes(i)?compararSel.filter(x=>x!==i):[...compararSel.slice(-1),i];
+    const cat=CATS.find(c=>c.id===catAtiva);mostrar(cat);
+    $('ideiasResultado').textContent=compararSel.length===2
+      ?'Marcados: '+compararSel.map(x=>lugares[x].nome).join(' × ')+'. Toque em “Comparar os 2 marcados”.'
+      :(compararSel.length===1?'Marque mais um lugar para comparar com '+lugares[compararSel[0]].nome+'.':'');
+  });
+}
+async function pedirIdeias(){
+  const caixa=$('ideiasResultado');
+  const lugar=lugares[ideiaLugar??compararSel[0]??0];
+  if(!lugar){caixa.textContent='Faça uma varredura primeiro e toque em “Ideias aqui” num lugar.';return;}
+  const pedido=$('ideiaPedido').value.trim()||('o que posso fazer de diferente em '+lugar.nome+' com minha parceira?');
+  caixa.textContent='A IA está conferindo o que '+lugar.nome+' confirma oferecer e montando ideias…';
+  try{
+    const resp=await chamarIA({tarefa:'ideias',pedido,lugar,companhia:$('companhia').value});
+    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+') — '+lugar.nome+':\n':'')+(resp.texto||'Sem resposta da IA agora.');
+  }catch(e){caixa.textContent='A IA não respondeu agora. Tente de novo em instantes.';}
+  caixa.scrollIntoView({behavior:'smooth',block:'center'});
+}
+async function pedirComparacao(){
+  const caixa=$('ideiasResultado');
+  if(compararSel.length!==2){caixa.textContent='Marque 2 lugares em “Comparar” nos cartões abaixo e toque de novo.';return;}
+  const dois=compararSel.map(i=>lugares[i]);
+  caixa.textContent='A IA está comparando '+dois[0].nome+' × '+dois[1].nome+', conferindo o site oficial dos dois…';
+  try{
+    const resp=await chamarIA({tarefa:'comparar',lugares:dois,companhia:$('companhia').value});
+    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+'):\n':'')+(resp.texto||'Sem resposta da IA agora.');
+  }catch(e){caixa.textContent='A IA não respondeu agora. Tente de novo em instantes.';}
+  caixa.scrollIntoView({behavior:'smooth',block:'center'});
 }
 function irParaLugar(i){
   const el=$('lugar-'+i);if(!el)return;
@@ -682,6 +878,11 @@ async function coletarParaRoteiro(destino){
   return todos;
 }
 $('btnBuscar').onclick=()=>buscar();
+$('btnIdeias').onclick=pedirIdeias;
+$('btnComparar').onclick=pedirComparacao;
+$('btnLivre').onclick=buscarLivre;
+$('livre').addEventListener('keydown',e=>{if(e.key==='Enter')buscarLivre();});
+document.querySelectorAll('.exemplos button').forEach(b=>b.onclick=()=>{$('livre').value=b.dataset.ex;buscarLivre();});
 $('btnRoteiro').onclick=async()=>{
   const destino=$('destino').value.trim();
   if(!destino){$('roteiro').textContent='Coloque pra onde você vai que a IA monta o roteiro.';return;}

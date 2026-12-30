@@ -181,14 +181,14 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
 <script>
 const CATS=[
- {id:'comer',nome:'Comer',icone:'🍽️',cor:0xd4af37,q:'["amenity"~"restaurant|fast_food|cafe"]'},
- {id:'motel',nome:'Motel',icone:'🛏️',cor:0xe5487c,q:'["tourism"~"motel|hotel|guest_house"]'},
- {id:'lazer',nome:'Lazer',icone:'🎡',cor:0x2fbfae,q:'["leisure"~"park|stadium|sports_centre"]'},
- {id:'comprar',nome:'Comprar',icone:'🛍️',cor:0x4a7dd6,q:'["shop"~"mall|department_store|supermarket"]'},
- {id:'balada',nome:'Balada',icone:'🪩',cor:0xb45ae0,q:'["amenity"~"nightclub"]'},
- {id:'bares',nome:'Bares',icone:'🍺',cor:0xf0a03c,q:'["amenity"~"bar|pub|biergarten"]'},
- {id:'shows',nome:'Shows',icone:'🎤',cor:0xe04a4a,q:'["amenity"~"theatre|arts_centre|cinema"]'},
- {id:'turistico',nome:'Turístico',icone:'🏛️',cor:0xe8dcc0,q:'["tourism"~"attraction|museum|viewpoint"]'}
+ {id:'comer',nome:'Comer',icone:'🍽️',cor:0xd4af37,q:'["amenity"="restaurant"]'},
+ {id:'motel',nome:'Motel',icone:'🛏️',cor:0xe5487c,q:'["tourism"="motel"]'},{id:'hotel',nome:'Hotel',icone:'🏨',q:'["tourism"="hotel"]'},{id:'pousada',nome:'Pousada',icone:'🏡',q:'["tourism"="guest_house"]'},
+ {id:'lazer',nome:'Lazer',icone:'🎡',cor:0x2fbfae,q:'["leisure"~"^(park|stadium|sports_centre|fitness_centre)$"]'},
+ {id:'comprar',nome:'Comprar',icone:'🛍️',cor:0x4a7dd6,q:'["shop"]["shop"!~"^mall$"]'},
+ {id:'balada',nome:'Balada',icone:'🪩',cor:0xb45ae0,q:'["amenity"="nightclub"]'},
+ {id:'bares',nome:'Bares',icone:'🍺',cor:0xf0a03c,q:'["amenity"="bar"]'},
+ {id:'shows',nome:'Shows',icone:'🎤',cor:0xe04a4a,q:'["amenity"~"^(theatre|events_venue)$"]'},
+ {id:'turistico',nome:'Turístico',icone:'🏛️',cor:0xe8dcc0,q:'["tourism"~"^(attraction|museum|viewpoint)$"]'}
 ];
 let catAtiva='comer', origem=null, lugares=[], girando=true, varrendo=false, angulo=0, compararSel=[], ideiaLugar=null;
 const $=id=>document.getElementById(id);
@@ -902,7 +902,7 @@ async function overpass(lat,lon,filtro,raio,sinal){
 }
 function interpretar(desc){
   const d=(desc||'').toLowerCase();
-  const mapa=[['motel','motel'],['hotel','motel'],['pousada','motel'],['hospedagem','motel'],['churrascaria','comer'],['jantar','comer'],['almoço','comer'],['almoco','comer'],['cafeteria','comer'],['padaria','comer'],['boteco','bares'],['cerveja','bares'],['balada','balada'],['festa','balada'],['academia','lazer'],['spa','lazer'],['balada','balada'],['bar','bares'],['show','shows'],['teatro','shows'],['cinema','shows'],['shopping','comprar'],['mercado','comprar'],['comprar','comprar'],['parque','lazer'],['lazer','lazer'],['turist','turistico'],['museu','turistico'],['restaurante','comer'],['comer','comer'],['pizza','comer'],['lanche','comer']];
+  const mapa=[['motel','motel'],['hotel','hotel'],['pousada','pousada'],['churrascaria','comer'],['jantar','comer'],['almoço','comer'],['almoco','comer'],['boteco','bares'],['cerveja','bares'],['balada','balada'],['festa','balada'],['academia','lazer'],['balada','balada'],['bar','bares'],['show','shows'],['teatro','shows'],['comprar','comprar'],['parque','lazer'],['lazer','lazer'],['turist','turistico'],['museu','turistico'],['restaurante','comer'],['comer','comer'],['lanche','comer']];
   for(const [k,v] of mapa)if(d.includes(k))return v;
   return catAtiva;
 }
@@ -991,12 +991,12 @@ async function buscarLivre(){
     caixa.textContent=entendeu+'\n⚠️ A IA parou: '+mensagemErro(e)+'.\nOs lugares reais já achados estão na lista abaixo — comodidade, nota e preço só valem quando divulgados. Toque em “Buscar com IA” para tentar de novo.';
   }finally{$('btnLivre').disabled=false;}
 }
-function processarLugares(dados,cat,origemBusca){
-  return (dados.elements||[]).filter(e=>e.tags?.name).map(e=>{
+function tipoConfere(cat,t){const id=typeof cat==='string'?cat:cat&&cat.id;const regras={comer:()=>t.amenity==='restaurant',motel:()=>t.tourism==='motel',hotel:()=>t.tourism==='hotel',pousada:()=>t.tourism==='guest_house',bares:()=>t.amenity==='bar',balada:()=>t.amenity==='nightclub',shows:()=>['theatre','events_venue'].includes(t.amenity),comprar:()=>!!t.shop&&t.shop!=='mall',turistico:()=>['attraction','museum','viewpoint'].includes(t.tourism),lazer:()=>['park','stadium','sports_centre','fitness_centre'].includes(t.leisure)};return regras[id]?regras[id]():false;} function tipoReal(t){return t.tourism?'tourism='+t.tourism:t.amenity?'amenity='+t.amenity:t.shop?'shop='+t.shop:t.leisure?'leisure='+t.leisure:'';} function processarLugares(dados,cat,origemBusca){
+  return (dados.elements||[]).filter(e=>e.tags?.name&&tipoConfere(cat,e.tags)).map(e=>{
     const lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;
     const t=e.tags;
     const end=[t['addr:street'],t['addr:housenumber'],t['addr:suburb'],t['addr:city']].filter(Boolean).join(', ');
-    return {nome:t.name,categoria:cat.nome,lat,lon,endereco:end||'endereço não informado',
+    return {nome:t.name,categoria:cat.nome,categoriaId:cat.id,tipoReal:tipoReal(t),lat,lon,endereco:end||'endereço não informado',
       horario:t.opening_hours||'não informado',telefone:t.phone||t['contact:phone']||'',
       site:t.website||t['contact:website']||'',
       comodidades:comodidadesOSM(t),
@@ -1049,7 +1049,7 @@ function mostrar(cat){
      <button type="button" data-ideias="${i}">💡 Ideias aqui</button>
      <button type="button" data-comp="${i}" class="${compararSel.includes(i)?'sel':''}">${compararSel.includes(i)?'✓ Comparando':'Comparar'}</button>
    </div></article>`).join('')
-  :'<p style="color:var(--mut)">Nada achado nessa varredura.</p>';
+  :'<p style="color:var(--mut)">Nenhum lugar desse tipo foi achado nessa varredura — não vou encher a lista com outro tipo.</p>';
   ligarBotoesLugares();
 }
 

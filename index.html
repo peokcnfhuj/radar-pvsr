@@ -550,7 +550,7 @@ requestAnimationFrame(desenhaRadar);
   const objetosCat={};
   CATS.forEach((c,i)=>{
     const a=i/CATS.length*Math.PI*2+Math.PI/8;
-    const g=sombra(FABRICA[c.id]());
+    const g=sombra((FABRICA[c.id]||objTuristico)());
     const r=6.35;
     g.position.set(Math.cos(a)*r,0.28,Math.sin(a)*r);
     g.rotation.y=-a+Math.PI/2;

@@ -241,7 +241,7 @@ async function lerFluxoSSE(resposta, aoTexto) {
 async function chamarGemini(chave, prompt, maxTokens, aoParcial, falhas) {
   for (const modelo of ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite']) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 30000);
+    const timer = setTimeout(() => ctrl.abort(), 12000);
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:streamGenerateContent?alt=sse`, {
         method: 'POST', signal: ctrl.signal,
@@ -262,15 +262,15 @@ async function chamarGemini(chave, prompt, maxTokens, aoParcial, falhas) {
   return '';
 }
 
-async function chamarGroq(chave, prompt, maxTokens, aoParcial, falhas) {
+async function chamarGroq(chave, prompt, maxTokens, aoParcial, falhas) { for (const modeloGroq of ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant']) { const r = await chamarGroqUm(modeloGroq, chave, prompt, maxTokens, aoParcial, falhas); if (r) return r; } return null; } async function chamarGroqUm(modeloGroq, chave, prompt, maxTokens, aoParcial, falhas) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 25000);
+  const timer = setTimeout(() => ctrl.abort(), 12000);
   try {
     const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST', signal: ctrl.signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chave}` },
       body: JSON.stringify({
-        model: 'openai/gpt-oss-120b', stream: true, max_tokens: maxTokens, temperature: 0.4,
+        model: modeloGroq, stream: true, max_tokens: maxTokens, temperature: 0.4,
         messages: [{ role: 'user', content: prompt }]
       })
     });

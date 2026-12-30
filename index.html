@@ -889,7 +889,7 @@ async function overpass(lat,lon,filtro,raio,sinal){
   try{
     const tentativas=servidores.map((s,i)=>fetchComTeto(s,{method:'POST',body:'data='+encodeURIComponent(q)},9000,controles[i].signal)
       .then(r=>{if(!r.ok)throw new Error('mapa respondeu '+r.status);return r.json();}));
-    const dados=await Promise.any(tentativas);
+    let dados=null; try{ dados=await Promise.any(tentativas); }catch(e){} if(!dados||(dados.elements||[]).length<5){ const resultados=await Promise.allSettled(tentativas); const ok=resultados.filter(r=>r.status==='fulfilled'&&r.value).map(r=>r.value); if(ok.length){ ok.sort((a,b)=>(b.elements||[]).length-(a.elements||[]).length); if(!dados||(ok[0].elements||[]).length>(dados.elements||[]).length) dados=ok[0]; } } if(!dados) throw new Error('mapa indisponível nos 3 servidores');
     cacheGravar(chave,{elements:(dados.elements||[]).slice(0,60)});
     return dados;
   }catch(e){

@@ -9,7 +9,7 @@
 // Velocidade: tudo em paralelo com teto curto, cache em memória, resposta em fluxo
 // (eventos NDJSON: etapa → parcial → fim/erro) para a tela mostrar "IA TRABALHANDO".
 
-const SINONIMOS = {
+function filtrarPorTipoPedido(pedido,interpretado,lugares){const texto=' '+String(pedido||'').toLowerCase()+' ';const mapa=[['motel',['tourism=motel'],['motel']],['hotel',['tourism=hotel'],['hotel']],['pousada',['tourism=guest_house'],['pousada']],['restaurante',['amenity=restaurant'],['comer']],['bar',['amenity=bar'],['bares']],['balada',['amenity=nightclub'],['balada']],['show',['amenity=theatre','amenity=events_venue'],['shows']],['turistico',['tourism=attraction','tourism=museum','tourism=viewpoint'],['turistico']],['turístico',['tourism=attraction','tourism=museum','tourism=viewpoint'],['turistico']],['loja',[],['comprar']]];const pedidos=mapa.filter(([p])=>texto.includes(' '+p+' ')||texto.includes(' '+p+'s '));const ci=interpretado&&(interpretado.cat||interpretado.categoriaId);if(ci&&!pedidos.some(p=>p[2].includes(ci))){const a=mapa.find(p=>p[2].includes(ci));if(a)pedidos.push(a);}if(!pedidos.length)return lugares;const tipos=new Set(pedidos.flatMap(p=>p[1]));const cats=new Set(pedidos.flatMap(p=>p[2]));return lugares.filter(l=>{if(l.tipoReal&&tipos.has(l.tipoReal))return true;if(cats.has('comprar')&&l.tipoReal&&l.tipoReal.startsWith('shop=')&&l.tipoReal!=='shop=mall')return true;return !!(l.categoriaId&&cats.has(l.categoriaId));});} const SINONIMOS = {
   hidro: ['hidro', 'hidromassagem', 'jacuzzi', 'ofurô', 'ofuro', 'spa privativo', 'banheira de hidromassagem', 'banheira spa'],
   cascata: ['cascata', 'cascada', 'cachoeira artificial', "queda d'água", 'queda dagua', 'queda de água'],
   piscina: ['piscina', 'piscina privativa', 'piscina aquecida'],

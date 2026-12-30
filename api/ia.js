@@ -282,11 +282,11 @@ async function chamarGroq(chave, prompt, maxTokens, aoParcial, falhas) {
   } finally { clearTimeout(timer); }
 }
 
-export default async function handler(req, res) {
+function filtrarPorTipoPedido(pedido,interpretado,lugares){const texto=String(pedido||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');const mapa=[['motel',['tourism=motel'],['motel']],['hotel',['tourism=hotel'],['hotel']],['pousada',['tourism=guest_house'],['pousada']],['restaurante',['amenity=restaurant'],['comer']],['bar',['amenity=bar'],['bares']],['balada',['amenity=nightclub'],['balada']],['show',['amenity=theatre','amenity=events_venue'],['shows']],['turistico',['tourism=attraction','tourism=museum','tourism=viewpoint'],['turistico']],['loja',[],['comprar']]];const pedidos=mapa.filter(([palavra])=>new RegExp('\b'+palavra+'s?\b').test(texto));const catInterp=interpretado&&(interpretado.cat||interpretado.categoriaId||interpretado.categoria);if(catInterp&&!pedidos.some(p=>p[2].includes(catInterp))){const achado=mapa.find(p=>p[2].includes(catInterp));if(achado)pedidos.push(achado);}if(!pedidos.length)return lugares;const tipos=new Set(pedidos.flatMap(p=>p[1]));const cats=new Set(pedidos.flatMap(p=>p[2]));return lugares.filter(l=>{if(l.tipoReal&&tipos.has(l.tipoReal))return true;if(cats.has('comprar')&&l.tipoReal&&l.tipoReal.startsWith('shop=')&&l.tipoReal!=='shop=mall')return true;if(l.categoriaId)return cats.has(l.categoriaId);return false;});} export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ erro: 'Use POST' });
   const corpo = req.body || {};
   const { tarefa, destino, clima, companhia, lugares, pedido, interpretado, lugar, stream } = corpo;
-  const listaBase = (lugares || []).slice(0, 30);
+  const listaBase = filtrarPorTipoPedido(pedido, interpretado, lugares || []).slice(0, 30);
   const querFluxo = stream === true;
 
   if (querFluxo) {

@@ -1,0 +1,13 @@
+# Radar PVSR de lugares
+
+> O Radar PVSR ajuda a encontrar qualquer lugar para comer, motel, lazer e comprar, em português do Brasil, com busca por categoria e proximidade.
+
+## Páginas principais
+- [Início](https://radar-pvsr.vercel.app/)
+- [Sobre](https://radar-pvsr.vercel.app/sobre.html)
+- [Blog](https://radar-pvsr.vercel.app/blog/)
+- [Contato](https://radar-pvsr.vercel.app/contato.html)
+- [Privacidade](https://radar-pvsr.vercel.app/privacidade.html)
+- [Termos](https://radar-pvsr.vercel.app/termos.html)
+
+Atualizado em 30/12/2026. Horários, preços e disponibilidade mudam; confirme com o local.

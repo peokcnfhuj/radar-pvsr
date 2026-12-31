@@ -89,7 +89,88 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 #btnCancelarIA.destaque{background:#5a1414;color:#fff;border-color:#e04a4a}
 .iaCaixa{border:1px solid #4a3d18;background:rgba(212,175,55,.07);border-radius:14px;padding:12px 14px;margin-top:10px;white-space:pre-wrap}
 .iaCaixa b{color:var(--ouro2)}
-@media(prefers-reduced-motion:reduce){#iaTrabalhando .pulso,#iaTrabalhando .etapa.agora,#iaTrabalhando .barra i{animation:none}}
+@media(prefers-reduced-motion:reduce){#iaTrabalhando .pulso,#iaTrabalhando .etapa.agora,#iaTrabalhando .barra i,.gpsPuckHalo{animation:none}}
+/* ===== Ações GPS nos cartões e respostas da IA ===== */
+.lugar .gpsBarPrincipal{margin-top:11px;display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}
+.lugar button.gpsAcaoPrincipal,.gpsAcaoPrincipal{flex:1 1 210px;background:linear-gradient(180deg,#f5d97e,#d4af37);color:#171204;border:1px solid #f7e39c;border-radius:12px;padding:11px 14px;font-size:14px;font-weight:800;letter-spacing:.02em;cursor:pointer;box-shadow:0 6px 18px rgba(212,175,55,.26);text-align:center}
+.lugar button.gpsBtnCopiar,.gpsBtnCopiar{background:#151822;color:#e5ebf7;border:1px solid #394156;border-radius:11px;padding:9px 12px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+.lugar button.gpsBtnCopiar.copiado,.gpsBtnCopiar.copiado{background:#0f3a25;color:#86efac;border-color:#22c55e}
+.gpsLinksExternos{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.lugar a.gpsExtLink,.gpsExtLink{display:inline-flex;align-items:center;gap:4px;color:#dbeafe;background:#111a2e;border:1px solid #283f6b;border-radius:10px;padding:7px 11px;font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap}
+.lugar a.gpsExtLink:hover,.gpsExtLink:hover{border-color:#60a5fa;color:#fff}
+.gpsAcoesLista{margin-top:12px;padding-top:10px;border-top:1px solid rgba(212,175,55,.2);display:flex;flex-direction:column;gap:8px}
+.gpsAcoesTitulo{font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--ouro2);text-transform:uppercase}
+.gpsAcoesItem{background:rgba(16,18,28,.9);border:1px solid #2d3040;border-radius:12px;padding:10px 11px;display:flex;flex-direction:column;gap:7px;min-width:0}
+.gpsAcoesCab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.gpsAcoesCab strong{font-size:14px;color:#fff;overflow-wrap:anywhere}
+.gpsAcoesCab span{font-size:12px;color:var(--mut)}
+.gpsAcoesBotoes{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.gpsAcoesBotoes .gpsAcaoPrincipal{flex:1 1 180px;padding:9px 12px;font-size:13px}
+/* ===== Modal Navegador GPS 3D / 2D em tela cheia ===== */
+.gpsModal{position:fixed;inset:0;z-index:1200;display:none;background:#080b12;color:#f3f6fb;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.gpsModal.aberto{display:flex;flex-direction:column}
+.gpsSheet{display:flex;flex-direction:column;width:100%;height:100dvh;max-height:100dvh;overflow:hidden;min-width:0}
+.gpsTopBar{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(9px + env(safe-area-inset-top)) 12px 10px;background:linear-gradient(180deg,#0f2040,#0a1428);border-bottom:1px solid rgba(147,197,253,.22);min-width:0}
+.gpsManobraBox{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto}
+.gpsSeta{flex:0 0 auto;width:46px;height:46px;border-radius:14px;background:linear-gradient(180deg,#2563eb,#1d4ed8);color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:900;box-shadow:0 6px 18px rgba(29,78,216,.45)}
+.gpsManobraTexto{min-width:0;flex:1 1 auto}
+.gpsDistManobra{font-size:clamp(16px,4.5vw,21px);font-weight:900;color:#fff;line-height:1.15;overflow-wrap:anywhere}
+.gpsInstrucao{font-size:13.5px;color:#dbeafe;line-height:1.3;margin-top:2px;overflow-wrap:anywhere}
+.gpsRua{font-size:12px;color:#f3d67b;margin-top:2px;overflow-wrap:anywhere}
+.gpsTopAcoes{flex:0 0 auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.gpsVel{font-variant-numeric:tabular-nums;font-size:13px;font-weight:800;color:#fff;background:#162544;border:1px solid #35528a;border-radius:10px;padding:7px 9px;white-space:nowrap}
+.gpsBtnMini{background:#162544;color:#e2ecff;border:1px solid #35528a;border-radius:10px;padding:7px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.gpsBtnMini.desligado{background:#231b1b;color:#fca5a5;border-color:#7f1d1d}
+.gpsBtnSair{background:#451215;color:#fecaca;border:1px solid #b91c1c;border-radius:10px;padding:7px 11px;font-size:12.5px;font-weight:800;white-space:nowrap}
+.gpsAvisoFaixa{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 12px;background:#2b2109;border-bottom:1px solid rgba(212,175,55,.45);color:#fde68a;font-size:12.5px;line-height:1.35}
+.gpsAvisoFaixa[hidden],.gpsChegou[hidden],.gpsPassosLista[hidden],.gpsBtnFlutuante[hidden],.gpsBtnInline[hidden]{display:none!important}
+.gpsChegou{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;background:#0a3c24;border-bottom:1px solid #34d399;color:#d1fae5;font-size:14px;font-weight:800}
+.gpsBtnInline{background:#f3d67b;color:#171204;border:0;border-radius:9px;padding:6px 10px;font-size:12px;font-weight:800;white-space:nowrap}
+.gpsMapaWrap{position:relative;flex:1 1 auto;min-height:200px;width:100%;background:#ebe6da;overflow:hidden}
+.gpsMapaCanvas{position:absolute;inset:0;width:100%;height:100%}
+.gpsMapaFallbackTxt{padding:24px 16px;color:#1e293b;font-size:14px;line-height:1.5;text-align:center;max-width:480px;margin:20px auto;background:#fff;border-radius:14px;box-shadow:0 6px 20px rgba(0,0,0,.12)}
+.gpsMapaBadges{position:absolute;top:10px;right:10px;z-index:500;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
+.gpsModoBadge,.gpsBtnFlutuante{pointer-events:auto;background:rgba(12,19,34,.88);color:#fff;border:1px solid rgba(255,255,255,.22);border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700;backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(0,0,0,.28)}
+.gpsBtnFlutuante{cursor:pointer}
+.gpsPainelInf{flex:0 0 auto;background:#0d121d;border-top:1px solid rgba(147,197,253,.2);padding:9px 12px calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;max-height:46dvh;overflow-y:auto}
+.gpsProgressoTrilha{width:100%;height:5px;border-radius:999px;background:#1e293b;overflow:hidden}
+.gpsProgressoTrilha i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#1d74f5,#60a5fa,#f3d67b);transition:width .35s ease}
+.gpsResumoLinha{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.gpsDestinoInfo{min-width:0;flex:1 1 200px}
+.gpsDestinoInfo strong{display:block;font-size:15px;color:#fff;overflow-wrap:anywhere}
+.gpsDestinoInfo span{display:block;font-size:12.5px;color:#cbd5e1;margin-top:2px;overflow-wrap:anywhere}
+.gpsBotoesDir{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.gpsBtnIniciar{background:linear-gradient(180deg,#f5d97e,#d4af37);color:#171204;border:0;border-radius:11px;padding:10px 14px;font-size:13.5px;font-weight:900;white-space:nowrap;box-shadow:0 6px 16px rgba(212,175,55,.28)}
+.gpsBtnIniciar.ativo{background:linear-gradient(180deg,#ef4444,#b91c1c);color:#fff;box-shadow:0 6px 16px rgba(239,68,68,.35)}
+.gpsBtnPassos{background:#172033;color:#e2e8f0;border:1px solid #334155;border-radius:11px;padding:10px 12px;font-size:13px;font-weight:700;white-space:nowrap}
+.gpsPassosLista{max-height:min(24dvh,200px);overflow-y:auto;border:1px solid #243047;border-radius:11px;background:#0a0f18;padding:4px}
+.gpsPassoItem{display:flex;gap:9px;align-items:flex-start;padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.06);font-size:13px}
+.gpsPassoItem:last-child{border-bottom:0}
+.gpsPassoItem.ativo{background:rgba(29,116,245,.2);border-radius:8px}
+.gpsPassoSeta{flex:0 0 24px;text-align:center;font-size:16px;font-weight:900;color:#93c5fd}
+.gpsPassoCorpo{min-width:0;flex:1}
+.gpsPassoTxt{color:#f8fafc;font-weight:600;line-height:1.3}
+.gpsPassoMeta{color:#94a3b8;font-size:11.5px;margin-top:2px}
+.gpsReservaLinha{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.gpsBtnExt{display:inline-flex;align-items:center;justify-content:center;gap:4px;background:#131c2e;color:#dbeafe;border:1px solid #2c436e;border-radius:9px;padding:7px 10px;font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap;cursor:pointer}
+.gpsBtnExt:hover{border-color:#60a5fa;color:#fff}
+.gpsModal.dirigindo .gpsPainelInf{padding-top:7px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+.gpsPuckUsuario{position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+.gpsPuckHalo{position:absolute;inset:-6px;border-radius:50%;background:rgba(29,116,245,.28);animation:gpsHaloPulso 1.8s ease-out infinite}
+@keyframes gpsHaloPulso{0%{transform:scale(.75);opacity:.85}100%{transform:scale(1.55);opacity:0}}
+.gpsPinDestino{display:flex;flex-direction:column;align-items:center;pointer-events:none}
+.gpsPinRotulo{background:#0f172a;color:#f8fafc;border:1px solid #f3d67b;border-radius:8px;padding:3px 7px;font-size:11.5px;font-weight:800;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+.gpsPinPonto{font-size:24px;line-height:1;filter:drop-shadow(0 3px 5px rgba(0,0,0,.45))}
+.gpsSemaforoPin{font-size:15px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45));pointer-events:none}
+@media(max-width:600px){
+  .gpsTopBar{flex-direction:column;align-items:stretch;gap:7px;padding:calc(7px + env(safe-area-inset-top)) 10px 8px}
+  .gpsTopAcoes{justify-content:space-between}
+  .gpsSeta{width:40px;height:40px;font-size:22px}
+  .gpsPainelInf{padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+  .gpsBotoesDir{width:100%}
+  .gpsBtnIniciar{flex:1}
+  .gpsBtnExt{padding:6px 8px;font-size:11.5px}
+}
 </style>
 </head>
 <body>
@@ -191,6 +272,8 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
 <script src="assets/radar-core.js"></script>
+<script src="assets/radar-gps-core.js"></script>
+<script src="assets/radar-gps.js"></script>
 <script>
 const CATS=[
  {id:'comer',nome:'Comer',icone:'🍽️',cor:0xd4af37,q:'["amenity"="restaurant"]'},
@@ -248,7 +331,7 @@ cv.addEventListener('click',ev=>{
   }
 });
 function desenhaRadar(t){
-  if(!radarVisivel){requestAnimationFrame(desenhaRadar);return;}
+  if(!radarVisivel||document.body.classList.contains('gpsAberto')){requestAnimationFrame(desenhaRadar);return;}
   const W=cv.width,C=W/2,R=C-46;
   ctx.clearRect(0,0,W,W);
   // fundo do mostrador
@@ -720,7 +803,7 @@ requestAnimationFrame(desenhaRadar);
   new IntersectionObserver(e=>{visivel=e[0].isIntersecting;}).observe(box);
   (function animar(){
     requestAnimationFrame(animar);
-    if(!visivel)return;
+    if(!visivel||document.body.classList.contains('gpsAberto'))return;
     const t=relogio.getElapsedTime();
     if(girando&&!arrastando)mundo.rotation.y+=varrendo?0.0032:0.0052;
     if(!arrastando&&Math.abs(velocidade)>0.0004){mundo.rotation.y+=velocidade;velocidade*=0.94;}
@@ -780,6 +863,95 @@ function urlSeguraLink(site){
   const u=s.startsWith('http://')||s.startsWith('https://')?s:'https://'+s;
   return /^https?:\/\/[^\s"'<>]+$/i.test(u)?u:'';
 }
+function selecionarLugaresCitados(lista,texto,limite=5){
+  const validos=Core.deduplicarLugares((lista||[]).filter(l=>l&&l.lat!=null&&l.lon!=null));
+  if(!validos.length)return [];
+  const normTexto=Core.normalizarTexto(texto||'');
+  const citados=[];
+  const usados=new Set();
+  if(normTexto){
+    const encontrados=[];
+    for(const l of validos){
+      const n=Core.normalizarTexto(l.nome);
+      if(!n||n.length<3)continue;
+      const pos=normTexto.indexOf(n);
+      if(pos>=0)encontrados.push({l,pos});
+    }
+    encontrados.sort((a,b)=>a.pos-b.pos);
+    for(const item of encontrados){
+      const k=Core.normalizarTexto(item.l.nome);
+      if(!usados.has(k)){usados.add(k);citados.push(item.l);}
+      if(citados.length>=limite)break;
+    }
+  }
+  for(const l of validos){
+    if(citados.length>=limite)break;
+    const k=Core.normalizarTexto(l.nome);
+    if(!usados.has(k)){usados.add(k);citados.push(l);}
+  }
+  return citados;
+}
+function criarBlocoNavegacaoResposta(listaLugares){
+  const GPSCore=window.RadarGPSCore;
+  if(!GPSCore||!Array.isArray(listaLugares)||!listaLugares.length)return null;
+  const validos=listaLugares.filter(l=>l&&l.lat!=null&&l.lon!=null);
+  if(!validos.length)return null;
+  const wrap=document.createElement('div');
+  wrap.className='gpsAcoesLista';
+  const tit=document.createElement('div');
+  tit.className='gpsAcoesTitulo';
+  tit.textContent='🧭 Ir agora — Mapa GPS 3D no site ou apps externos';
+  wrap.appendChild(tit);
+  for(const l of validos){
+    const item=document.createElement('div');
+    item.className='gpsAcoesItem';
+    const cab=document.createElement('div');
+    cab.className='gpsAcoesCab';
+    const nm=document.createElement('strong');
+    nm.textContent=l.nome;
+    cab.appendChild(nm);
+    const meta=document.createElement('span');
+    meta.textContent=(l.categoria?l.categoria+' · ':'')+(l.distanciaKm!=null?l.distanciaKm.toFixed(1).replace('.',',')+' km':'coordenadas reais');
+    cab.appendChild(meta);
+    item.appendChild(cab);
+
+    const links=GPSCore.montarLinksNavegacao(l,origem);
+    const row=document.createElement('div');
+    row.className='gpsAcoesBotoes';
+
+    const btnGPS=document.createElement('button');
+    btnGPS.type='button';
+    btnGPS.className='gpsAcaoPrincipal';
+    btnGPS.textContent='🧭 Ir agora / Mapa GPS';
+    btnGPS.onclick=()=>{if(window.RadarGPS)window.RadarGPS.abrir(l,origem);};
+    row.appendChild(btnGPS);
+
+    const btnCopy=document.createElement('button');
+    btnCopy.type='button';
+    btnCopy.className='gpsBtnCopiar';
+    btnCopy.textContent='📋 Copiar endereço';
+    btnCopy.onclick=()=>{if(window.RadarGPS)window.RadarGPS.copiarEndereco(GPSCore.textoCopiarEndereco(l),btnCopy);};
+    row.appendChild(btnCopy);
+
+    const extApps=[
+      {label:'Apple Maps',href:links.appleMaps},
+      {label:'Waze',href:links.waze},
+      {label:'Google Maps',href:links.googleMaps}
+    ];
+    for(const app of extApps){
+      const a=document.createElement('a');
+      a.className='gpsExtLink';
+      a.target='_blank';
+      a.rel='noopener';
+      a.href=app.href;
+      a.textContent=app.label;
+      row.appendChild(a);
+    }
+    item.appendChild(row);
+    wrap.appendChild(item);
+  }
+  return wrap;
+}
 function renderResposta(caixa,texto,opcoes={}){
   const fonte=opcoes.fonte||'';
   const expandida=!!opcoes.expandida;
@@ -811,6 +983,8 @@ function renderResposta(caixa,texto,opcoes={}){
   corpo.className='respostaIA-corpo';
   corpo.textContent=String(texto||'');
   box.appendChild(corpo);
+  const blocoNav=criarBlocoNavegacaoResposta(opcoes.lugaresAcoes);
+  if(blocoNav)box.appendChild(blocoNav);
   caixa.appendChild(box);
 }
 
@@ -1284,16 +1458,30 @@ async function buscar(destinoTexto,opcoes={}){
 }
 
 function mostrar(cat){
+  const GPSCore=window.RadarGPSCore;
   $('resultados').innerHTML=lugares.length?lugares.map((l,i)=>{
     const telLimpo=String(l.telefone||'').replace(/[^+\d]/g,'');
     const siteHref=urlSeguraLink(l.site);
     const horarioTxt=Core.campoOuNaoDivulgado(l.horario);
     const endTxt=Core.campoOuNaoDivulgado(l.endereco);
+    const links=GPSCore?GPSCore.montarLinksNavegacao(l,origem):{
+      appleMaps:`https://maps.apple.com/?daddr=${encodeURIComponent(l.lat+','+l.lon)}&dirflg=d`,
+      waze:`https://waze.com/ul?ll=${encodeURIComponent(l.lat+','+l.lon)}&navigate=yes`,
+      googleMaps:`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.lat+','+l.lon)}&travelmode=driving`
+    };
     return `<article class="lugar" id="lugar-${i}"><h3>${i+1}. ${esc(l.nome)}</h3>
    <p>${esc(l.categoria)} · ${l.distanciaKm!=null?l.distanciaKm.toFixed(1).replace('.',',')+' km':'distância não divulgada'}<br>
    Endereço: ${esc(endTxt)}<br>${l.comodidades&&l.comodidades.length?'Confirmado no mapa: '+esc(l.comodidades.join(', '))+'<br>':''}Horário: ${esc(horarioTxt)} · Preço: não divulgado · Nota: não divulgada</p>
+   <div class="gpsBarPrincipal">
+     <button type="button" class="gpsAcaoPrincipal" data-gps="${i}">🧭 Ir agora / Mapa GPS</button>
+     <button type="button" class="gpsBtnCopiar" data-copiar="${i}">📋 Copiar endereço</button>
+   </div>
+   <div class="gpsLinksExternos">
+     <a class="gpsExtLink" target="_blank" rel="noopener" href="${esc(links.appleMaps)}">Apple Maps</a>
+     <a class="gpsExtLink" target="_blank" rel="noopener" href="${esc(links.waze)}">Waze</a>
+     <a class="gpsExtLink" target="_blank" rel="noopener" href="${esc(links.googleMaps)}">Google Maps</a>
+   </div>
    <div class="acoes">
-     <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.lat+','+l.lon)}">Como chegar</a>
      ${telLimpo?`<a href="tel:${esc(telLimpo)}">Ligar</a>`:''}
      ${siteHref?`<a target="_blank" rel="noopener" href="${esc(siteHref)}">Site</a>`:''}
      <button type="button" data-ideias="${i}">💡 Ideias aqui</button>
@@ -1305,6 +1493,16 @@ function mostrar(cat){
 }
 
 function ligarBotoesLugares(){
+  document.querySelectorAll('[data-gps]').forEach(b=>b.onclick=()=>{
+    const l=lugares[+b.dataset.gps];
+    if(l&&window.RadarGPS)window.RadarGPS.abrir(l,origem);
+  });
+  document.querySelectorAll('[data-copiar]').forEach(b=>b.onclick=()=>{
+    const l=lugares[+b.dataset.copiar];
+    if(l&&window.RadarGPS&&window.RadarGPSCore){
+      window.RadarGPS.copiarEndereco(window.RadarGPSCore.textoCopiarEndereco(l),b);
+    }
+  });
   document.querySelectorAll('[data-ideias]').forEach(b=>b.onclick=()=>{ideiaLugar=+b.dataset.ideias;pedirIdeias();});
   document.querySelectorAll('[data-comp]').forEach(b=>b.onclick=()=>{
     const i=+b.dataset.comp;
@@ -1313,7 +1511,7 @@ function ligarBotoesLugares(){
     const msg=compararSel.length===2
       ?'Marcados: '+compararSel.map(x=>lugares[x].nome).join(' × ')+'. Toque em “Comparar os 2 marcados”.'
       :(compararSel.length===1?'Marque mais um lugar para comparar com '+lugares[compararSel[0]].nome+'.':'');
-    if(msg)renderResposta($('ideiasResultado'),msg,{fonte:'Seleção para comparação'});
+    if(msg)renderResposta($('ideiasResultado'),msg,{fonte:'Seleção para comparação',lugaresAcoes:compararSel.map(x=>lugares[x]).filter(Boolean)});
     else $('ideiasResultado').innerHTML='';
   });
 }
@@ -1515,7 +1713,10 @@ async function buscarLivre(){
     const rotuloFonte=resp.contingencia
       ?'🗺️ Dados reais do OpenStreetMap (contingência — IA indisponível agora)'
       :'🤖 IA ('+(resp.fonte||'Radar')+(resp.cache?', resposta em cache':'')+')';
-    renderResposta(caixa,entendeu+'\n'+previa+'\n\n'+resp.texto,{fonte:rotuloFonte});
+    renderResposta(caixa,entendeu+'\n'+previa+'\n\n'+resp.texto,{
+      fonte:rotuloFonte,
+      lugaresAcoes:selecionarLugaresCitados(ordenados,resp.texto,5)
+    });
     trabalho.concluir(resp.contingencia
       ?'Resumo pronto com os dados reais do mapa logo acima.'
       :'Recomendação pronta — lugares e fontes logo acima.');
@@ -1524,7 +1725,10 @@ async function buscarLivre(){
     // Última linha de defesa: nunca deixa tela vazia se houver lugares reais
     const reserva=lerLugaresReaproveitaveis(cat.id,origem,pedido);
     const textoReserva=Core.montarFallbackLivre({pedido,interpretado:ent,destino:cidadeAlvo,lugares:reserva,motivo:mensagemErro(e)});
-    renderResposta(caixa,entendeu+'\n\n'+textoReserva,{fonte:'🗺️ Dados reais do mapa (contingência)'});
+    renderResposta(caixa,entendeu+'\n\n'+textoReserva,{
+      fonte:'🗺️ Dados reais do mapa (contingência)',
+      lugaresAcoes:selecionarLugaresCitados(reserva,textoReserva,5)
+    });
     trabalho.concluir('Exibindo os dados reais disponíveis do mapa.');
   }finally{$('btnLivre').disabled=false;}
 }
@@ -1645,12 +1849,12 @@ async function pedirIdeias(){
     const rotulo=resp.contingencia
       ?'🗺️ Dados reais do mapa — '+lugar.nome+' (contingência)'
       :'🤖 IA ('+(resp.fonte||'Radar')+') — '+lugar.nome;
-    renderResposta(caixa,resp.texto,{fonte:rotulo});
+    renderResposta(caixa,resp.texto,{fonte:rotulo,lugaresAcoes:[lugar]});
     trabalho.concluir('Ideias prontas logo acima.');
   }catch(e){
     if(trabalho.cancelado){renderResposta(caixa,'Procura de ideias cancelada por você.',{fonte:'Cancelado'});return;}
     const txt=Core.montarFallbackIdeias({lugar,pedido,companhia:$('companhia').value,motivo:mensagemErro(e)});
-    renderResposta(caixa,txt,{fonte:'🗺️ Dados reais do mapa (contingência)'});
+    renderResposta(caixa,txt,{fonte:'🗺️ Dados reais do mapa (contingência)',lugaresAcoes:[lugar]});
     trabalho.concluir('Exibindo resumo com os dados reais do mapa.');
   }
 }
@@ -1688,12 +1892,12 @@ async function pedirComparacao(){
     const rotulo=resp.contingencia
       ?'🗺️ Comparação com dados reais do mapa (contingência)'
       :'🤖 IA ('+(resp.fonte||'Radar')+') — '+dois[0].nome+' × '+dois[1].nome;
-    renderResposta(caixa,resp.texto,{fonte:rotulo});
+    renderResposta(caixa,resp.texto,{fonte:rotulo,lugaresAcoes:dois});
     trabalho.concluir('Comparação pronta logo acima.');
   }catch(e){
     if(trabalho.cancelado){renderResposta(caixa,'Comparação cancelada por você.',{fonte:'Cancelado'});return;}
     const txt=Core.montarFallbackComparar({lugares:dois,companhia:$('companhia').value,motivo:mensagemErro(e)});
-    renderResposta(caixa,txt,{fonte:'🗺️ Dados reais do mapa (contingência)'});
+    renderResposta(caixa,txt,{fonte:'🗺️ Dados reais do mapa (contingência)',lugaresAcoes:dois});
     trabalho.concluir('Comparação exibida com os dados reais do mapa.');
   }
 }
@@ -1748,7 +1952,10 @@ $('btnRoteiro').onclick=async()=>{
     const rotulo=resp.contingencia
       ?'🗺️ Roteiro montado com dados reais do OpenStreetMap (contingência)'
       :'🤖 IA ('+(resp.fonte||'Radar')+') — Roteiro em '+nomeDestino;
-    renderResposta(caixa,resp.texto,{fonte:rotulo});
+    renderResposta(caixa,resp.texto,{
+      fonte:rotulo,
+      lugaresAcoes:selecionarLugaresCitados(baseFinal,resp.texto,5)
+    });
     trabalho.concluir(resp.contingencia
       ?'Roteiro montado com os lugares reais do mapa logo acima.'
       :'Roteiro pronto logo acima.');
@@ -1756,7 +1963,10 @@ $('btnRoteiro').onclick=async()=>{
     if(trabalho.cancelado){renderResposta(caixa,'Roteiro cancelado por você. Os lugares já achados continuam na lista abaixo.',{fonte:'Cancelado'});return;}
     const reserva=lerLugaresReaproveitaveis(null,origem,destino);
     const txt=Core.montarFallbackRoteiro({destino,clima,companhia,lugares:reserva,motivo:mensagemErro(e)});
-    renderResposta(caixa,txt,{fonte:'🗺️ Roteiro com dados reais do mapa (contingência)'});
+    renderResposta(caixa,txt,{
+      fonte:'🗺️ Roteiro com dados reais do mapa (contingência)',
+      lugaresAcoes:selecionarLugaresCitados(reserva,txt,5)
+    });
     trabalho.concluir('Roteiro exibido com os lugares reais disponíveis.');
   }finally{$('btnRoteiro').disabled=false;}
 };
@@ -1787,12 +1997,18 @@ $('btnTroca').onclick=async()=>{
     const rotulo=resp.contingencia
       ?'🗺️ Sugestão de troca com dados reais do mapa (contingência)'
       :'🤖 IA ('+(resp.fonte||'Radar')+') — Troca de parada';
-    renderResposta(caixa,resp.texto,{fonte:rotulo});
+    renderResposta(caixa,resp.texto,{
+      fonte:rotulo,
+      lugaresAcoes:selecionarLugaresCitados(base,resp.texto,2)
+    });
     trabalho.concluir('Sugestão de troca pronta logo acima.');
   }catch(e){
     if(trabalho.cancelado){renderResposta(caixa,'Troca cancelada por você.',{fonte:'Cancelado'});return;}
     const txt=Core.montarFallbackTroca({pedido,lugares:base,motivo:mensagemErro(e)});
-    renderResposta(caixa,txt,{fonte:'🗺️ Sugestão com dados reais (contingência)'});
+    renderResposta(caixa,txt,{
+      fonte:'🗺️ Sugestão com dados reais (contingência)',
+      lugaresAcoes:selecionarLugaresCitados(base,txt,2)
+    });
     trabalho.concluir('Sugestão exibida com os dados reais do mapa.');
   }finally{$('btnTroca').disabled=false;}
 };

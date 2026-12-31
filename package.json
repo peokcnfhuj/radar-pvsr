@@ -1,0 +1,12 @@
+{
+  "name": "radar-pvsr",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Radar PVSR — qualquer lugar para ir com roteiro automático com IA e navegação GPS 3D",
+  "scripts": {
+    "dev": "node server.cjs",
+    "start": "node server.cjs",
+    "build": "node --check api/ia.js && node --check assets/radar-core.js && node --check assets/radar-gps-core.js && node --check assets/radar-gps.js",
+    "lint": "node --check api/ia.js && node --check assets/radar-core.js && node --check assets/radar-gps-core.js && node --check assets/radar-gps.js"
+  }
+}

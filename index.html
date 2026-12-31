@@ -40,13 +40,20 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 .lugar .acoes{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .lugar a{color:var(--ouro2);text-decoration:none;border:1px solid #3a3220;border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600}
 #status{text-align:center;color:var(--mut);font-size:13px;min-height:18px;margin:8px 0}
-#ideiasResultado{white-space:pre-wrap;line-height:1.6;font-size:15px;overflow-wrap:anywhere;margin-top:14px}
+#ideiasResultado,#livreResultado,#roteiro{margin-top:14px;min-width:0;max-width:100%}
+.respostaIA{border:1px solid #3a3220;background:rgba(12,12,18,.92);border-radius:14px;padding:12px 14px;min-width:0;max-width:100%}
+.respostaIA-barra{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid rgba(212,175,55,.18)}
+.respostaIA-fonte{font-size:12px;font-weight:700;color:var(--ouro2);letter-spacing:.03em;overflow-wrap:anywhere}
+.respostaIA-toggle{background:rgba(212,175,55,.12);color:var(--ouro2);border:1px solid #4a3d18;border-radius:9px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.respostaIA-corpo{white-space:pre-wrap;line-height:1.65;font-size:15px;color:var(--prata);overflow-wrap:anywhere;word-break:break-word;max-height:min(65dvh,560px);overflow-y:auto;-webkit-overflow-scrolling:touch;padding-right:4px}
+.respostaIA.expandida .respostaIA-corpo{max-height:none;overflow-y:visible}
+.geoLinha{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.geoLinha button{padding:9px 12px;font-size:13px;width:auto}
+.geoAviso{font-size:12px;color:var(--mut);line-height:1.4;flex:1;min-width:180px}
 .lugar button{color:var(--ouro2);background:none;border:1px solid #3a3220;border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600;cursor:pointer}
 .lugar button.sel{background:var(--ouro);color:#1a1405;border-color:var(--ouro)}
-#livreResultado{white-space:pre-wrap;line-height:1.6;font-size:15px;overflow-wrap:anywhere;margin-top:14px}
 .exemplos{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .exemplos button{border:1px solid #3a3220;background:#14120c;color:var(--ouro2);border-radius:999px;padding:7px 12px;font-size:12px;cursor:pointer}
-#roteiro{white-space:pre-wrap;line-height:1.6;font-size:15px;overflow-wrap:anywhere}
 .chip{display:inline-block;border:1px solid #3a3220;color:var(--ouro2);border-radius:999px;padding:3px 10px;font-size:11px;letter-spacing:.08em;margin-bottom:8px;max-width:100%}
 .linha2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .linha2>*{min-width:0}
@@ -127,7 +134,11 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
     <label for="descricao">Ou descreva do seu jeito</label>
     <input id="descricao" placeholder="Ex.: motel com hidro até 250 no ABC, bar em casal na Paulista…">
     <label for="cidade">Sua cidade ou bairro (ponto de partida)</label>
-    <input id="cidade" placeholder="Ex.: Santo André, Paulista, Barra Funda…">
+    <input id="cidade" placeholder="Ex.: Santo André, Paulista, São Paulo, SP…">
+    <div class="geoLinha">
+      <button class="fantasma" id="btnUsarGeo" type="button">📍 Usar minha localização</button>
+      <span class="geoAviso" id="geoAviso">Usamos sua localização só para achar lugares perto de você. Se preferir, digite a cidade acima.</span>
+    </div>
     <button class="ouro" id="btnBuscar" type="button">Varrer o radar</button>
   </section>
 
@@ -179,6 +190,7 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+<script src="assets/radar-core.js"></script>
 <script>
 const CATS=[
  {id:'comer',nome:'Comer',icone:'🍽️',cor:0xd4af37,q:'["amenity"="restaurant"]'},
@@ -203,7 +215,7 @@ function selecionarCategoria(id,buscarAgora){
   catAtiva=id;
   document.querySelectorAll('.cat').forEach(x=>x.classList.toggle('ativa',x.dataset.cat===id));
   if(window.__radar3d)window.__radar3d.destacar(id);
-  if(buscarAgora)buscar();
+  if(buscarAgora)buscar(null,{manterCategoria:true});
 }
 $('btnGiro').onclick=()=>{
   girando=!girando;
@@ -733,15 +745,75 @@ requestAnimationFrame(desenhaRadar);
   })();
 })();
 
-/* ============ BUSCA REAL + IA ============ */
+/* ============ BUSCA REAL + IA (RESILIENTE E COM REAPROVEITAMENTO) ============ */
+const Core=window.RadarCore;
+const historicoLugares={}; // catId -> {origem, lugares, t}
+const servidoresCooldown=new Map();
+let overpassCursor=0;
+const OVERPASS_SERVIDORES=[
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.nchc.org.tw/api/interpreter'
+];
+
 function status(t){$('status').textContent=t;}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function esperar(ms,sinal){
+  return new Promise((ok,nao)=>{
+    if(sinal&&sinal.aborted)return nao(sinal.reason||new Error('cancelado'));
+    const t=setTimeout(()=>{if(sinal)sinal.removeEventListener('abort',aoAbortar);ok();},ms);
+    function aoAbortar(){clearTimeout(t);nao(sinal.reason||new Error('cancelado'));}
+    if(sinal)sinal.addEventListener('abort',aoAbortar,{once:true});
+  });
+}
 function mensagemErro(e){
   if(!e)return 'erro desconhecido';
   if(e.name==='AbortError')return 'cancelado';
-  if(e instanceof TypeError)return 'sem conexão com o servidor (rede caiu ou o site não respondeu)';
+  if(e instanceof TypeError)return 'sem conexão com o servidor (rede caiu ou o serviço não respondeu)';
   return e.message||String(e);
 }
+function urlSeguraLink(site){
+  const s=String(site||'').trim();
+  if(!s)return '';
+  const u=s.startsWith('http://')||s.startsWith('https://')?s:'https://'+s;
+  return /^https?:\/\/[^\s"'<>]+$/i.test(u)?u:'';
+}
+function renderResposta(caixa,texto,opcoes={}){
+  const fonte=opcoes.fonte||'';
+  const expandida=!!opcoes.expandida;
+  const mostrarToggle=String(texto||'').length>360;
+  caixa.innerHTML='';
+  const box=document.createElement('div');
+  box.className='respostaIA'+(expandida?' expandida':'');
+  if(fonte||mostrarToggle){
+    const barra=document.createElement('div');
+    barra.className='respostaIA-barra';
+    const lbl=document.createElement('span');
+    lbl.className='respostaIA-fonte';
+    lbl.textContent=fonte||'Resultado';
+    barra.appendChild(lbl);
+    if(mostrarToggle){
+      const btn=document.createElement('button');
+      btn.type='button';
+      btn.className='respostaIA-toggle';
+      btn.textContent=expandida?'↕ Recolher':'↕ Expandir tudo';
+      btn.onclick=()=>{
+        const aberto=box.classList.toggle('expandida');
+        btn.textContent=aberto?'↕ Recolher':'↕ Expandir tudo';
+      };
+      barra.appendChild(btn);
+    }
+    box.appendChild(barra);
+  }
+  const corpo=document.createElement('div');
+  corpo.className='respostaIA-corpo';
+  corpo.textContent=String(texto||'');
+  box.appendChild(corpo);
+  caixa.appendChild(box);
+}
+
 /* ===== Gerente do aviso IA TRABALHANDO (todas as chamadas de IA) ===== */
 let trabalhoAtual=null;
 function iniciarTrabalhoIA(opcoes){
@@ -757,7 +829,7 @@ function iniciarTrabalhoIA(opcoes){
   titulo.textContent='🤖 IA TRABALHANDO — '+(opcoes.titulo||'procurando pra você');
   btnCancelar.style.display='';btnCancelar.className='';btnCancelar.textContent='Cancelar';
   aviso.className='aviso';aviso.textContent='Não travou: ela está indo. Os lugares aparecem assim que forem achados.';
-  document.body.style.paddingBottom='230px';
+  document.body.style.paddingBottom='240px';
   function desenharEtapas(){
     etapasEl.innerHTML=etapas.map((e,i)=>
       `<span class="etapa ${i<etapaAtual?'feita':i===etapaAtual?'agora':''}">${i<etapaAtual?'✓ ':i===etapaAtual?'⏳ ':''}${esc(e)}</span>`).join('');
@@ -768,10 +840,10 @@ function iniciarTrabalhoIA(opcoes){
     tempoEl.textContent=s<60?s+'s':Math.floor(s/60)+'min '+(s%60)+'s';
     if(s>=20&&!encerrado){
       aviso.className='aviso forte';
-      aviso.textContent='⏳ Ainda trabalhando, não travou — está conferindo fontes de verdade. Pode esperar ou cancelar.';
+      aviso.textContent='⏳ Ainda trabalhando, não travou — tentando servidores e conferindo fontes reais.';
       btnCancelar.className='destaque';
     }else if(s>=8&&!encerrado){
-      aviso.textContent='⏳ Ainda trabalhando… conferindo lugares e fontes, sem inventar nada.';
+      aviso.textContent='⏳ Ainda trabalhando… conferindo lugares e fontes reais, sem inventar nada.';
     }
   }
   desenharEtapas();atualizarTempo();
@@ -794,11 +866,12 @@ function iniciarTrabalhoIA(opcoes){
     },
     concluir(msg){
       if(encerrado)return;encerrado=true;clearInterval(timer);atualizarTempo();
-      etapaAtual=etapas.length-1;desenharEtapas();barra.style.width='100%';
-      caixaBanner.classList.add('pronto');titulo.textContent='✅ IA TERMINOU';
-      detalheEl.textContent=msg||'Resposta pronta logo abaixo.';
+      etapaAtual=etapas.length;desenharEtapas();barra.style.width='100%';
+      caixaBanner.classList.add('pronto');titulo.textContent='✅ PRONTO';
+      detalheEl.textContent=msg||'Resposta pronta logo acima.';
       aviso.className='aviso';aviso.textContent='Levou '+tempoEl.textContent+'.';
-      btnCancelar.style.display='none';
+      btnCancelar.style.display='';btnCancelar.className='';btnCancelar.textContent='Fechar';
+      btnCancelar.onclick=()=>{clearTimeout(timerEsconder);caixaBanner.classList.remove('visivel');caixaBanner.setAttribute('aria-hidden','true');document.body.style.paddingBottom='';};
       timerEsconder=setTimeout(()=>{caixaBanner.classList.remove('visivel');caixaBanner.setAttribute('aria-hidden','true');document.body.style.paddingBottom='';},3200);
       if(trabalhoAtual===trabalho)trabalhoAtual=null;
     },
@@ -808,7 +881,7 @@ function iniciarTrabalhoIA(opcoes){
       detalheEl.textContent='O que aconteceu: '+mensagemErro(e)+'. Os lugares já achados continuam na lista.';
       aviso.className='aviso forte';aviso.textContent='Pode tentar de novo — a busca de lugares não depende da IA.';
       btnCancelar.style.display='none';
-      timerEsconder=setTimeout(()=>{caixaBanner.classList.remove('visivel');caixaBanner.setAttribute('aria-hidden','true');document.body.style.paddingBottom='';},7000);
+      timerEsconder=setTimeout(()=>{caixaBanner.classList.remove('visivel');caixaBanner.setAttribute('aria-hidden','true');document.body.style.paddingBottom='';},6500);
       if(trabalhoAtual===trabalho)trabalhoAtual=null;
     },
     cancelar(silencioso){
@@ -824,21 +897,90 @@ function iniciarTrabalhoIA(opcoes){
   return trabalho;
 }
 function caixaTrabalhando(caixa,antes){
-  caixa.innerHTML=(antes?esc(antes)+'\n':'')+'<span class="iaCaixa" style="display:block"><b>🤖 IA TRABALHANDO…</b> acompanhe as etapas no aviso fixo embaixo. Não travou.</span>';
+  caixa.innerHTML=(antes?'<div class="respostaIA"><div class="respostaIA-corpo">'+esc(antes)+'</div></div>':'')
+    +'<div class="iaCaixa"><b>🤖 IA TRABALHANDO…</b> acompanhe as etapas e o tempo no aviso fixo embaixo. Não travou.</div>';
 }
-function distKm(a,b){const R=6371,dLa=(b.lat-a.lat)*Math.PI/180,dLo=(b.lon-a.lon)*Math.PI/180;
-  const s=Math.sin(dLa/2)**2+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLo/2)**2;
-  return 2*R*Math.asin(Math.sqrt(s));}
+function distKm(a,b){return Core.distKm(a,b);}
 function rumo(a,b){return Math.atan2(b.lat-a.lat,b.lon-a.lon);}
 function cacheLer(chave,ttlMs){
   try{const bruto=localStorage.getItem(chave);if(!bruto)return null;
     const item=JSON.parse(bruto);
-    if(Date.now()-item.t>ttlMs){localStorage.removeItem(chave);return null;}
+    if(ttlMs&&Date.now()-item.t>ttlMs){localStorage.removeItem(chave);return null;}
     return item.v;}catch(e){return null;}
 }
 function cacheGravar(chave,valor){
   try{localStorage.setItem(chave,JSON.stringify({t:Date.now(),v:valor}));}catch(e){/* cheio: segue sem cache */}
 }
+function salvarOrigemBoa(o,cidadeDigitada){
+  if(!o||o.lat==null||o.lon==null)return;
+  const limpo={lat:Number(o.lat),lon:Number(o.lon),nome:o.nome||cidadeDigitada||'sua região',consulta:cidadeDigitada||o.consulta||o.nome||''};
+  origem=limpo;
+  cacheGravar('radar-ultima-origem',limpo);
+  if(cidadeDigitada&&cidadeDigitada.trim()&&cidadeDigitada!=='sua localização'){
+    try{localStorage.setItem('radar-cidade',cidadeDigitada.trim());}catch(e){}
+  }
+}
+function salvarVarreduraBoa(catId,origemBusca,lista){
+  if(!catId||!origemBusca||!lista||!lista.length)return;
+  const pacote={origem:origemBusca,lugares:lista.slice(0,30),t:Date.now()};
+  historicoLugares[catId]=pacote;
+  cacheGravar('radar-ultima-cat:'+catId,pacote);
+  cacheGravar('radar-ultima-varredura',{catId,...pacote});
+}
+function lerLugaresReaproveitaveis(catId,origemAlvo,pedido){
+  const candidatos=[];
+  const perto=l=>{
+    if(!origemAlvo||l.lat==null||l.lon==null)return true;
+    const d=distKm(origemAlvo,{lat:l.lat,lon:l.lon});
+    return d==null||d<=45;
+  };
+  // 1) Lugares atualmente na tela
+  if(Array.isArray(lugares)&&lugares.length){
+    candidatos.push(...lugares.filter(perto));
+  }
+  // 2) Histórico em memória por categoria
+  if(catId&&historicoLugares[catId]&&Array.isArray(historicoLugares[catId].lugares)){
+    candidatos.push(...historicoLugares[catId].lugares.filter(perto));
+  }else if(!catId){
+    Object.values(historicoLugares).forEach(h=>{
+      if(h&&Array.isArray(h.lugares))candidatos.push(...h.lugares.filter(perto));
+    });
+  }
+  // 3) Cache localStorage da última varredura boa (até 24h)
+  if(catId){
+    const salvo=cacheLer('radar-ultima-cat:'+catId,24*60*60*1000);
+    if(salvo&&Array.isArray(salvo.lugares))candidatos.push(...salvo.lugares.filter(perto));
+  }else{
+    CATS.forEach(c=>{
+      const salvo=cacheLer('radar-ultima-cat:'+c.id,24*60*60*1000);
+      if(salvo&&Array.isArray(salvo.lugares))candidatos.push(...salvo.lugares.filter(perto));
+    });
+  }
+  const filtrados=Core.filtrarLugaresPorCategoria(Core.deduplicarLugares(candidatos),catId,pedido);
+  if(origemAlvo){
+    return filtrados.map(l=>({
+      ...l,
+      distanciaKm:l.lat!=null?distKm(origemAlvo,{lat:l.lat,lon:l.lon}):l.distanciaKm,
+      rumo:l.lat!=null?rumo(origemAlvo,{lat:l.lat,lon:l.lon}):l.rumo
+    })).sort((a,b)=>(a.distanciaKm??99)-(b.distanciaKm??99));
+  }
+  return filtrados;
+}
+
+// Restaura última cidade/origem boa ao abrir a página (sem pedir GPS à toa)
+(function restaurarUltimoEstado(){
+  try{
+    const cidadeSalva=localStorage.getItem('radar-cidade');
+    if(cidadeSalva&&!$('cidade').value.trim())$('cidade').value=cidadeSalva;
+    const origemSalva=cacheLer('radar-ultima-origem',7*24*60*60*1000);
+    if(origemSalva&&origemSalva.lat!=null)origem=origemSalva;
+    const ultima=cacheLer('radar-ultima-varredura',24*60*60*1000);
+    if(ultima&&ultima.catId&&Array.isArray(ultima.lugares)){
+      historicoLugares[ultima.catId]=ultima;
+    }
+  }catch(e){}
+})();
+
 async function fetchComTeto(url,opcoes,tetoMs,sinalExterno){
   const ctrl=new AbortController();
   const timer=setTimeout(()=>ctrl.abort(new Error('tempo esgotado')),tetoMs);
@@ -850,205 +992,314 @@ async function fetchComTeto(url,opcoes,tetoMs,sinalExterno){
   try{return await fetch(url,{...opcoes,signal:ctrl.signal});}
   finally{clearTimeout(timer);if(sinalExterno)sinalExterno.removeEventListener('abort',aoAbortar);}
 }
+
 async function geocodificar(texto,sinal){
-  const chave='radar-geo:'+texto.toLowerCase().trim();
-  const guardado=cacheLer(chave,24*60*60*1000);
+  const textoLimpo=String(texto||'').trim();
+  const chave='radar-geo:'+Core.normalizarTexto(textoLimpo);
+  const guardado=cacheLer(chave,7*24*60*60*1000);
   if(guardado)return guardado;
-  const r=await fetchComTeto('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q='+encodeURIComponent(texto),{},6000,sinal);
-  if(!r.ok)throw new Error('serviço de endereço respondeu '+r.status);
-  const j=await r.json(); if(!j.length)throw new Error('não achei esse lugar: '+texto);
-  const origemGeo={lat:+j[0].lat,lon:+j[0].lon,nome:j[0].display_name.split(',').slice(0,2).join(',')};
-  cacheGravar(chave,origemGeo);
-  return origemGeo;
-}
-function pegarLocalizacao(){
-  return new Promise((ok,nao)=>{
-    if(!navigator.geolocation)return nao(new Error('sem geolocalização'));
-    navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude,nome:'sua localização'}),
-      ()=>nao(new Error('localização não liberada')),{timeout:4000,maximumAge:600000});
-  });
-}
-async function resolverOrigem(textoCidade,sinal){
-  if(textoCidade&&textoCidade.trim())return geocodificar(textoCidade.trim()+', Brasil',sinal);
-  try{return await pegarLocalizacao();}catch(e){
-    if(sinal&&sinal.aborted)throw e;
-    const salvo=localStorage.getItem('radar-cidade');
-    if(salvo)return geocodificar(salvo+', Brasil',sinal);
-    throw new Error('Localização não liberada. Escreva a cidade no campo “Sua cidade ou bairro”.');
+  const qBrasil=/brasil|brazil/i.test(textoLimpo)?textoLimpo:(textoLimpo+', Brasil');
+  const erros=[];
+  // 1) Nominatim (com 1 retry)
+  for(let t=0;t<2;t++){
+    try{
+      const r=await fetchComTeto('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q='+encodeURIComponent(qBrasil),{},6500,sinal);
+      if(r.ok){
+        const j=await r.json();
+        if(j&&j.length){
+          const o={lat:+j[0].lat,lon:+j[0].lon,nome:j[0].display_name.split(',').slice(0,2).join(','),consulta:textoLimpo};
+          cacheGravar(chave,o);
+          return o;
+        }
+        erros.push('Nominatim não encontrou');
+        break;
+      }
+      erros.push('Nominatim '+r.status);
+    }catch(e){
+      if(sinal&&sinal.aborted)throw e;
+      erros.push('Nominatim: '+mensagemErro(e));
+    }
+    if(t===0)await esperar(500,sinal);
   }
-}
-async function overpass(lat,lon,filtro,raio,sinal){
-  const chave='radar-busca:'+[lat.toFixed(3),lon.toFixed(3),filtro,raio].join('|');
-  const guardado=cacheLer(chave,10*60*1000);
-  if(guardado)return {...guardado,doCache:true};
-  const q=`[out:json][timeout:12];(node${filtro}(around:${raio},${lat},${lon});way${filtro}(around:${raio},${lat},${lon}););out center 60;`;
-  const servidores=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.nchc.org.tw/api/interpreter'];
-  const controles=servidores.map(()=>new AbortController());
-  const aoAbortar=()=>controles.forEach(c=>c.abort(sinal.reason));
-  if(sinal)sinal.addEventListener('abort',aoAbortar,{once:true});
+  // 2) Fallback real: Photon (Komoot/OSM)
   try{
-    const tentativas=servidores.map((s,i)=>fetchComTeto(s,{method:'POST',body:'data='+encodeURIComponent(q)},9000,controles[i].signal)
-      .then(r=>{if(!r.ok)throw new Error('mapa respondeu '+r.status);return r.json();}));
-    let dados=null; try{ dados=await Promise.any(tentativas); }catch(e){} if(!dados||(dados.elements||[]).length<5){ const resultados=await Promise.allSettled(tentativas); const ok=resultados.filter(r=>r.status==='fulfilled'&&r.value).map(r=>r.value); if(ok.length){ ok.sort((a,b)=>(b.elements||[]).length-(a.elements||[]).length); if(!dados||(ok[0].elements||[]).length>(dados.elements||[]).length) dados=ok[0]; } } if(!dados) throw new Error('mapa indisponível nos 3 servidores');
-    cacheGravar(chave,{elements:(dados.elements||[]).slice(0,60)});
-    return dados;
+    const r2=await fetchComTeto('https://photon.komoot.io/api/?limit=1&q='+encodeURIComponent(qBrasil),{},6500,sinal);
+    if(r2.ok){
+      const j2=await r2.json();
+      const feat=j2&&j2.features&&j2.features[0];
+      if(feat&&feat.geometry&&feat.geometry.coordinates){
+        const [lon,lat]=feat.geometry.coordinates;
+        const p=feat.properties||{};
+        const nome=[p.name,p.city||p.state].filter(Boolean).join(', ')||textoLimpo;
+        const o={lat:+lat,lon:+lon,nome,consulta:textoLimpo};
+        cacheGravar(chave,o);
+        return o;
+      }
+    }
   }catch(e){
     if(sinal&&sinal.aborted)throw e;
-    throw new Error('o serviço do mapa não respondeu agora (3 servidores tentados)');
-  }finally{
-    controles.forEach(c=>{try{c.abort();}catch(e){}});
-    if(sinal)sinal.removeEventListener('abort',aoAbortar);
+    erros.push('Photon: '+mensagemErro(e));
   }
-}
-function interpretar(desc){
-  const d=(desc||'').toLowerCase();
-  const mapa=[['motel','motel'],['hotel','hotel'],['pousada','pousada'],['churrascaria','comer'],['jantar','comer'],['almoço','comer'],['almoco','comer'],['boteco','bares'],['cerveja','bares'],['balada','balada'],['festa','balada'],['academia','lazer'],['balada','balada'],['bar','bares'],['show','shows'],['teatro','shows'],['comprar','comprar'],['parque','lazer'],['lazer','lazer'],['turist','turistico'],['museu','turistico'],['restaurante','comer'],['comer','comer'],['lanche','comer']];
-  for(const [k,v] of mapa)if(d.includes(k))return v;
-  return catAtiva;
+  throw new Error('não consegui localizar "'+textoLimpo+'" ('+(erros[0]||'serviço indisponível')+')');
 }
 
-const COMODIDADES=[
- ['hidro',['hidro','hidromassagem','banheira de hidromassagem','jacuzzi','ofurô','ofuro','spa privativo','banheira spa']],
- ['cascata',['cascata','cascada','cachoeira artificial','queda d\'água','queda dagua','queda de água']],
- ['piscina',['piscina','swimming_pool','pool']],
- ['churrasqueira',['churrasqueira','churrasco','barbecue','bbq']],
- ['sauna',['sauna']],
- ['banheira',['banheira']],
- ['café da manhã',['cafe da manha','café da manhã','breakfast']],
- ['estacionamento',['estacionamento','parking','garagem']],
- ['ar-condicionado',['ar-condicionado','ar condicionado','air_conditioning']],
- ['teto solar',['teto solar','teto retratil','teto retrátil']],
- ['música ao vivo',['musica ao vivo','música ao vivo','live music']],
- ['wi-fi',['wi-fi','wifi','internet']],
- ['acessível',['acessivel','acessível','wheelchair']]
-];
-function comodidadesOSM(t){
-  const texto=Object.entries(t).map(([k,v])=>k+' '+v).join(' ').toLowerCase();
-  const achadas=[];
-  for(const [nome,termos] of COMODIDADES)if(termos.some(x=>texto.includes(x)))achadas.push(nome);
-  if(t.swimming_pool==='yes'&&!achadas.includes('piscina'))achadas.push('piscina');
-  if(t.sauna==='yes'&&!achadas.includes('sauna'))achadas.push('sauna');
-  if(t.wheelchair==='yes'&&!achadas.includes('acessível'))achadas.push('acessível');
-  if(t.internet_access&&!achadas.includes('wi-fi'))achadas.push('wi-fi');
-  return achadas;
-}
-function interpretarLivre(pedido){
-  const d=' '+pedido.toLowerCase()+' ';
-  const comodidades=COMODIDADES.filter(([,termos])=>termos.some(x=>d.includes(x))).map(([n])=>n);
-  const preco=(d.match(/(?:até|ate|maximo|máximo|teto de)\s*(?:r\$\s*)?(\d{2,5})/)||[])[1]||'';
-  const companhia=/casal|acompanhad|namorad|esposa|marido|a dois/.test(d)?'Acompanhado (2)':(/grupo|turma|amigos|família|familia/.test(d)?'Grupo (+3)':'');
-  const qualidade=/avalia|nota boa|bem avaliado|bom|ótimo|otimo|melhor|top/.test(d);
-  return {categoria:interpretar(pedido),comodidades,precoMax:preco,companhia,qualidade};
-}
-async function buscarLivre(){
-  const pedido=$('livre').value.trim();
-  const caixa=$('livreResultado');
-  if(!pedido){caixa.textContent='Escreva o que procura, do seu jeito, que a IA busca pra você.';return;}
-  const ent=interpretarLivre(pedido);
-  const cat=CATS.find(c=>c.id===ent.categoria);
-  const entendeu='IA entendeu: '+(cat?cat.nome:ent.categoria)
-    +(ent.comodidades.length?' · comodidades: '+ent.comodidades.join(', ')+' (com sinônimos: hidro=hidromassagem/jacuzzi/ofurô/spa, cascata=queda d\'água)':'')
-    +(ent.precoMax?' · até R$ '+ent.precoMax:'')
-    +(ent.companhia?' · '+ent.companhia:'')
-    +(ent.qualidade?' · avaliações boas':'');
-  const trabalho=iniciarTrabalhoIA({
-    titulo:'busca livre',
-    etapas:['Entendendo o pedido e os sinônimos','Buscando lugares reais (raio ampliado)','Procurando na web: sites oficiais, guias e avaliações','Conferindo o que é confirmado','Montando a recomendação'],
-    mapaFases:{entendendo:0,buscando:1,web:2,conferindo:3,montando:4},
-    detalheInicial:entendeu
+function pegarLocalizacao(){
+  return new Promise((ok,nao)=>{
+    if(!navigator.geolocation)return nao(new Error('navegador sem geolocalização'));
+    $('geoAviso').textContent='Pedindo permissão de localização apenas para achar lugares perto de você…';
+    navigator.geolocation.getCurrentPosition(
+      p=>{
+        const o={lat:p.coords.latitude,lon:p.coords.longitude,nome:'sua localização',consulta:'sua localização'};
+        $('geoAviso').textContent='Localização obtida! Você também pode digitar outra cidade acima quando quiser.';
+        ok(o);
+      },
+      err=>{
+        $('geoAviso').textContent='Localização não liberada — sem problema, basta usar a cidade digitada acima.';
+        nao(new Error(err&&err.code===1?'permissão de localização negada':'localização indisponível agora'));
+      },
+      {timeout:5500,maximumAge:600000}
+    );
   });
-  caixaTrabalhando(caixa,entendeu);
-  $('btnLivre').disabled=true;
-  try{
-    $('descricao').value=pedido;
-    selecionarCategoria(ent.categoria,false);
-    trabalho.etapa(1,'Buscando lugares reais perto de você e nas cidades vizinhas (raio de 25 km)…');
-    const achados=await buscar(null,{sinal:trabalho.sinal,raio:25000});
-    if(trabalho.cancelado)return;
-    if(!achados.length)throw new Error('não achei lugares reais dessa categoria num raio de 25 km. Escreva a cidade no campo “Sua cidade ou bairro” e tente de novo');
-    // Quem já confirma comodidade pedida no mapa vem primeiro; lista aparece JÁ, antes da IA terminar.
-    const ordenados=[...achados].sort((a,b)=>{
-      const pa=ent.comodidades.filter(c=>a.comodidades.includes(c)).length;
-      const pb=ent.comodidades.filter(c=>b.comodidades.includes(c)).length;
-      return pb-pa||((a.distanciaKm??99)-(b.distanciaKm??99));
-    });
-    lugares=ordenados;mostrar(cat);
-    const previa='✅ Já achei '+achados.length+' lugares reais (lista completa abaixo). Mais próximos do pedido:\n'
-      +ordenados.slice(0,5).map((l,i)=>(i+1)+'. '+l.nome+(l.distanciaKm!=null?' — '+l.distanciaKm.toFixed(1).replace('.',',')+' km':'')
-        +(l.comodidades.length?' · confirmado no mapa: '+l.comodidades.join(', '):'')).join('\n');
-    caixaTrabalhando(caixa,entendeu+'\n'+previa);
-    trabalho.etapa(2,'Procurando na web: sites oficiais, guias de motéis/lugares e avaliações públicas…');
-    const resp=await chamarIA({tarefa:'livre',pedido,interpretado:ent,companhia:ent.companhia||$('companhia').value,
-      destino:origem?origem.nome:'',lugares:ordenados.slice(0,10)},trabalho,
-      parcial=>{caixa.textContent=entendeu+'\n'+previa+'\n\n🤖 IA respondendo (ainda escrevendo…):\n'+parcial;});
-    if(trabalho.cancelado)return;
-    caixa.textContent=entendeu+'\n'+previa+'\n\n'+(resp.fonte?'IA ('+resp.fonte+(resp.cache?', resposta guardada da última procura':'')+'):\n':'')
-      +(resp.texto||'Sem resposta da IA agora. Os lugares reais achados estão na lista abaixo.');
-    trabalho.concluir('Recomendação pronta — lugares e fontes logo acima.');
-  }catch(e){
-    if(trabalho.cancelado){caixa.textContent=entendeu+'\nProcura cancelada por você. Os lugares já achados continuam na lista abaixo.';return;}
-    trabalho.falhar(e);
-    caixa.textContent=entendeu+'\n⚠️ A IA parou: '+mensagemErro(e)+'.\nOs lugares reais já achados estão na lista abaixo — comodidade, nota e preço só valem quando divulgados. Toque em “Buscar com IA” para tentar de novo.';
-  }finally{$('btnLivre').disabled=false;}
 }
-function tipoConfere(cat,t){const id=typeof cat==='string'?cat:cat&&cat.id;const regras={comer:()=>t.amenity==='restaurant',motel:()=>t.tourism==='motel',hotel:()=>t.tourism==='hotel',pousada:()=>t.tourism==='guest_house',bares:()=>t.amenity==='bar',balada:()=>t.amenity==='nightclub',shows:()=>['theatre','events_venue'].includes(t.amenity),comprar:()=>!!t.shop&&t.shop!=='mall',turistico:()=>['attraction','museum','viewpoint'].includes(t.tourism),lazer:()=>['park','stadium','sports_centre','fitness_centre'].includes(t.leisure)};return regras[id]?regras[id]():false;} function tipoReal(t){return t.tourism?'tourism='+t.tourism:t.amenity?'amenity='+t.amenity:t.shop?'shop='+t.shop:t.leisure?'leisure='+t.leisure:'';} function processarLugares(dados,cat,origemBusca){
-  return (dados.elements||[]).filter(e=>e.tags?.name&&tipoConfere(cat,e.tags)).map(e=>{
+
+async function resolverOrigem(textoCidade,sinal,opcoes={}){
+  const digitado=(textoCidade||'').trim()||$('cidade').value.trim();
+  // Reaproveita coordenadas já geocodificadas quando for a mesma região!
+  if(digitado&&!opcoes.forcarGPS){
+    if(origem&&Core.mesmaRegiao(origem,digitado)){
+      salvarOrigemBoa(origem,digitado);
+      return origem;
+    }
+    try{
+      const geo=await geocodificar(digitado,sinal);
+      salvarOrigemBoa(geo,digitado);
+      return origem;
+    }catch(e){
+      if(sinal&&sinal.aborted)throw e;
+      if(origem&&Core.mesmaRegiao(origem,digitado))return origem;
+      throw e;
+    }
+  }
+  if(!opcoes.forcarGPS&&origem&&origem.lat!=null)return origem;
+  try{
+    const gps=await pegarLocalizacao();
+    salvarOrigemBoa(gps,'');
+    return origem;
+  }catch(e){
+    if(sinal&&sinal.aborted)throw e;
+    const origemSalva=cacheLer('radar-ultima-origem',7*24*60*60*1000);
+    if(origemSalva&&origemSalva.lat!=null){
+      origem=origemSalva;
+      $('geoAviso').textContent='Usando sua última localização salva ('+origemSalva.nome+').';
+      return origem;
+    }
+    const salvo=localStorage.getItem('radar-cidade');
+    if(salvo){
+      $('cidade').value=salvo;
+      const geo=await geocodificar(salvo,sinal);
+      salvarOrigemBoa(geo,salvo);
+      return origem;
+    }
+    throw new Error('Localização não liberada. Digite sua cidade ou bairro no campo “Sua cidade ou bairro”.');
+  }
+}
+
+$('btnUsarGeo').onclick=async()=>{
+  status('Pedindo permissão de localização apenas para calcular distância perto de você…');
+  try{
+    const o=await pegarLocalizacao();
+    salvarOrigemBoa(o,'');
+    $('cidade').value='';
+    status('Localização atual ativada. Toque numa categoria ou em “Varrer o radar”.');
+  }catch(e){
+    const fallbackCidade=$('cidade').value.trim()||localStorage.getItem('radar-cidade')||'';
+    status(fallbackCidade
+      ?'Localização não liberada — usando a cidade '+fallbackCidade+'.'
+      :'Localização não liberada. Digite sua cidade ou bairro acima para buscar.');
+  }
+};
+
+function servidoresOrdenados(){
+  const agora=Date.now();
+  const inicio=overpassCursor%OVERPASS_SERVIDORES.length;
+  overpassCursor++;
+  const rotacionados=[...OVERPASS_SERVIDORES.slice(inicio),...OVERPASS_SERVIDORES.slice(0,inicio)];
+  const saudaveis=rotacionados.filter(s=>(servidoresCooldown.get(s)||0)<agora);
+  const resfriando=rotacionados.filter(s=>(servidoresCooldown.get(s)||0)>=agora);
+  return [...saudaveis,...resfriando];
+}
+
+async function overpass(lat,lon,filtro,raio,sinal,opcoes={}){
+  const limite=opcoes.limite||40;
+  const chave='radar-busca:'+[lat.toFixed(3),lon.toFixed(3),filtro,raio,limite].join('|');
+  const guardado=cacheLer(chave,20*60*1000);
+  if(guardado)return {...guardado,doCache:true};
+
+  // Consulta mais leve: exige ["name"] já no servidor para reduzir tráfego e tempo
+  const q=`[out:json][timeout:10];(node${filtro}["name"](around:${raio},${lat},${lon});way${filtro}["name"](around:${raio},${lat},${lon}););out center tags ${limite};`;
+  const maxTentativas=Math.min(OVERPASS_SERVIDORES.length,opcoes.maxTentativas||OVERPASS_SERVIDORES.length);
+  const listaServidores=servidoresOrdenados().slice(0,maxTentativas);
+  const atrasos=[300,700,1300,2000];
+  let ultimoErro='serviço indisponível';
+
+  for(let i=0;i<listaServidores.length;i++){
+    if(sinal&&sinal.aborted)throw sinal.reason||new Error('cancelado');
+    const url=listaServidores[i];
+    const teto=opcoes.tetoMs||(i===0?8000:7000);
+    try{
+      const r=await fetchComTeto(url,{
+        method:'POST',
+        headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
+        body:'data='+encodeURIComponent(q)
+      },teto,sinal);
+      if(!r.ok){
+        ultimoErro='mapa respondeu '+r.status;
+        if(r.status===429||r.status>=500)servidoresCooldown.set(url,Date.now()+45000);
+        if(i<listaServidores.length-1)await esperar(atrasos[Math.min(i,atrasos.length-1)],sinal);
+        continue;
+      }
+      const dados=await r.json();
+      if(dados&&Array.isArray(dados.elements)){
+        cacheGravar(chave,{elements:dados.elements.slice(0,limite)});
+        return dados;
+      }
+      ultimoErro='resposta inesperada do mapa';
+    }catch(e){
+      if(sinal&&sinal.aborted)throw e;
+      ultimoErro=mensagemErro(e);
+      servidoresCooldown.set(url,Date.now()+35000);
+      if(i<listaServidores.length-1)await esperar(atrasos[Math.min(i,atrasos.length-1)],sinal);
+    }
+  }
+  throw new Error('o serviço do mapa não respondeu agora ('+listaServidores.length+' servidores tentados: '+ultimoErro+')');
+}
+
+function interpretar(desc){return Core.interpretarCategoria(desc,catAtiva);}
+function comodidadesOSM(t){return Core.comodidadesOSM(t);}
+function interpretarLivre(pedido){return Core.interpretarLivre(pedido,catAtiva);}
+
+function processarLugares(dados,cat,origemBusca){
+  const brutos=(dados&&dados.elements||[]).filter(e=>e.tags?.name&&Core.tipoConfere(cat,e.tags)).map(e=>{
     const lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;
     const t=e.tags;
     const end=[t['addr:street'],t['addr:housenumber'],t['addr:suburb'],t['addr:city']].filter(Boolean).join(', ');
-    return {nome:t.name,categoria:cat.nome,categoriaId:cat.id,tipoReal:tipoReal(t),lat,lon,endereco:end||'endereço não informado',
-      horario:t.opening_hours||'não informado',telefone:t.phone||t['contact:phone']||'',
+    return {
+      nome:t.name,
+      categoria:cat.nome,
+      categoriaId:cat.id,
+      tipoReal:Core.tipoReal(t),
+      lat,lon,
+      endereco:end||'não divulgado',
+      horario:t.opening_hours||'não divulgado',
+      telefone:t.phone||t['contact:phone']||'',
       site:t.website||t['contact:website']||'',
       comodidades:comodidadesOSM(t),
       distanciaKm:lat!=null?distKm(origemBusca,{lat,lon}):null,
-      rumo:lat!=null?rumo(origemBusca,{lat,lon}):Math.random()*6.28};
-  }).sort((a,b)=>(a.distanciaKm??99)-(b.distanciaKm??99)).slice(0,30);
+      rumo:lat!=null?rumo(origemBusca,{lat,lon}):Math.random()*6.28
+    };
+  });
+  const filtrados=Core.filtrarLugaresPorCategoria(Core.deduplicarLugares(brutos),cat.id,'');
+  return filtrados.sort((a,b)=>(a.distanciaKm??99)-(b.distanciaKm??99)).slice(0,30);
 }
+
+// Raio adaptativo: começa menor (mais leve/rápido) e amplia só se a consulta respondeu com poucos itens;
+// se o serviço do mapa falhou em todos os espelhos, não insiste em raio maior (evita lentidão/429) e cai para o cache.
 async function buscarCategoria(cat,origemBusca,opcoes={}){
-  const raio=opcoes.raio||6000;
-  let dados=await overpass(origemBusca.lat,origemBusca.lon,cat.q,raio,opcoes.sinal);
-  let achados=processarLugares(dados,cat,origemBusca);
-  if(!achados.length&&raio<25000){
-    if(opcoes.aoAmpliar)opcoes.aoAmpliar();
-    dados=await overpass(origemBusca.lat,origemBusca.lon,cat.q,25000,opcoes.sinal);
-    achados=processarLugares(dados,cat,origemBusca);
+  const raios=opcoes.raios||(opcoes.raio?[Math.min(5000,opcoes.raio),opcoes.raio].filter((v,i,a)=>a.indexOf(v)===i):[5000,12000,25000]);
+  const minQtd=opcoes.minQtd||3;
+  let melhor=[];
+  let ultimoErro=null;
+
+  for(let idx=0;idx<raios.length;idx++){
+    const raio=raios[idx];
+    if(idx>0&&opcoes.aoAmpliar)opcoes.aoAmpliar(raio);
+    try{
+      const dados=await overpass(origemBusca.lat,origemBusca.lon,cat.q,raio,opcoes.sinal,{
+        limite:opcoes.limite||40,
+        maxTentativas:opcoes.maxTentativas,
+        tetoMs:opcoes.tetoMs
+      });
+      const achados=processarLugares(dados,cat,origemBusca);
+      if(achados.length>melhor.length)melhor=achados;
+      if(melhor.length>=minQtd)break;
+    }catch(e){
+      if(opcoes.sinal&&opcoes.sinal.aborted)throw e;
+      ultimoErro=e;
+      // Falha de rede/429 em todos os espelhos: não amplia para raio ainda mais pesado
+      break;
+    }
   }
-  return achados;
+
+  if(melhor.length){
+    salvarVarreduraBoa(cat.id,origemBusca,melhor);
+    return melhor;
+  }
+
+  // Fallback para última varredura boa em localStorage / memória para esta categoria e região
+  const reserva=lerLugaresReaproveitaveis(cat.id,origemBusca,cat.id);
+  if(reserva.length){
+    return reserva;
+  }
+  if(ultimoErro)throw ultimoErro;
+  return [];
 }
+
 async function buscar(destinoTexto,opcoes={}){
   varrendo=true;revelacaoInicio=Infinity;status('Varrendo o radar…');
   try{
     const desc=$('descricao').value;
-    if(desc.trim()&&!destinoTexto)selecionarCategoria(interpretar(desc),false);
+    if(desc.trim()&&!destinoTexto&&!opcoes.manterCategoria)selecionarCategoria(interpretar(desc),false);
     const cat=CATS.find(c=>c.id===catAtiva);
     origem=await resolverOrigem(destinoTexto||$('cidade').value,opcoes.sinal);
-    if($('cidade').value.trim())localStorage.setItem('radar-cidade',$('cidade').value.trim());
-    lugares=await buscarCategoria(cat,origem,{...opcoes,
-      aoAmpliar:()=>status('Nada perto: ampliando o raio para as cidades vizinhas…')});
-    iniciarRevelacao();
-    mostrar(cat);
-    if(window.__radar3d)window.__radar3d.lugares();
-    status(lugares.length?`${lugares.length} lugares de ${cat.nome} perto de ${origem.nome}.`:`Nenhum lugar de ${cat.nome} achado perto de ${origem.nome}. Tente outra categoria ou cidade.`);
-    return lugares;
+    const achados=await buscarCategoria(cat,origem,{
+      ...opcoes,
+      aoAmpliar:raio=>status(`Ampliando o radar para ${(raio/1000).toFixed(0)} km ao redor de ${origem.nome}…`)
+    });
+    if(achados.length||!opcoes.preservarAnteriores){
+      lugares=achados;
+      compararSel=[];
+      iniciarRevelacao();
+      mostrar(cat);
+      if(window.__radar3d)window.__radar3d.lugares();
+    }
+    status(lugares.length
+      ?`${lugares.length} lugares de ${cat.nome} perto de ${origem.nome}.`
+      :`Nenhum lugar de ${cat.nome} achado perto de ${origem.nome}. Tente outra categoria ou cidade.`);
+    return achados;
   }catch(e){
     revelacaoInicio=0;
     if(opcoes.sinal&&opcoes.sinal.aborted)throw e;
-    status(mensagemErro(e)||'Não consegui varrer agora. Tente de novo.');return [];
+    const cat=CATS.find(c=>c.id===catAtiva);
+    const reserva=lerLugaresReaproveitaveis(cat.id,origem,cat.id);
+    if(reserva.length){
+      lugares=reserva;
+      mostrar(cat);
+      status(`Serviço do mapa instável agora — mantendo ${reserva.length} lugares reais já salvos de ${cat.nome}.`);
+      return reserva;
+    }
+    status(mensagemErro(e)||'Não consegui varrer agora. Tente de novo.');
+    return [];
   }
   finally{varrendo=false;}
 }
+
 function mostrar(cat){
-  $('resultados').innerHTML=lugares.length?lugares.map((l,i)=>`
-   <article class="lugar" id="lugar-${i}"><h3>${i+1}. ${l.nome}</h3>
-   <p>${l.categoria} · ${l.distanciaKm!=null?l.distanciaKm.toFixed(1).replace('.',',')+' km':'distância não informada'}<br>
-   ${l.endereco}<br>${l.comodidades&&l.comodidades.length?'Confirmado no mapa: '+l.comodidades.join(', ')+'<br>':''}Horário: ${l.horario} · Preço: não divulgado · Nota: não divulgada</p>
+  $('resultados').innerHTML=lugares.length?lugares.map((l,i)=>{
+    const telLimpo=String(l.telefone||'').replace(/[^+\d]/g,'');
+    const siteHref=urlSeguraLink(l.site);
+    const horarioTxt=Core.campoOuNaoDivulgado(l.horario);
+    const endTxt=Core.campoOuNaoDivulgado(l.endereco);
+    return `<article class="lugar" id="lugar-${i}"><h3>${i+1}. ${esc(l.nome)}</h3>
+   <p>${esc(l.categoria)} · ${l.distanciaKm!=null?l.distanciaKm.toFixed(1).replace('.',',')+' km':'distância não divulgada'}<br>
+   Endereço: ${esc(endTxt)}<br>${l.comodidades&&l.comodidades.length?'Confirmado no mapa: '+esc(l.comodidades.join(', '))+'<br>':''}Horário: ${esc(horarioTxt)} · Preço: não divulgado · Nota: não divulgada</p>
    <div class="acoes">
-     <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${l.lat},${l.lon}">Como chegar</a>
-     ${l.telefone?`<a href="tel:${l.telefone.replace(/[^+\d]/g,'')}">Ligar</a>`:''}
-     ${l.site?`<a target="_blank" rel="noopener" href="${l.site.startsWith('http')?l.site:'https://'+l.site}">Site</a>`:''}
+     <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.lat+','+l.lon)}">Como chegar</a>
+     ${telLimpo?`<a href="tel:${esc(telLimpo)}">Ligar</a>`:''}
+     ${siteHref?`<a target="_blank" rel="noopener" href="${esc(siteHref)}">Site</a>`:''}
      <button type="button" data-ideias="${i}">💡 Ideias aqui</button>
      <button type="button" data-comp="${i}" class="${compararSel.includes(i)?'sel':''}">${compararSel.includes(i)?'✓ Comparando':'Comparar'}</button>
-   </div></article>`).join('')
+   </div></article>`;
+  }).join('')
   :'<p style="color:var(--mut)">Nenhum lugar desse tipo foi achado nessa varredura — não vou encher a lista com outro tipo.</p>';
   ligarBotoesLugares();
 }
@@ -1059,61 +1310,14 @@ function ligarBotoesLugares(){
     const i=+b.dataset.comp;
     compararSel=compararSel.includes(i)?compararSel.filter(x=>x!==i):[...compararSel.slice(-1),i];
     const cat=CATS.find(c=>c.id===catAtiva);mostrar(cat);
-    $('ideiasResultado').textContent=compararSel.length===2
+    const msg=compararSel.length===2
       ?'Marcados: '+compararSel.map(x=>lugares[x].nome).join(' × ')+'. Toque em “Comparar os 2 marcados”.'
       :(compararSel.length===1?'Marque mais um lugar para comparar com '+lugares[compararSel[0]].nome+'.':'');
+    if(msg)renderResposta($('ideiasResultado'),msg,{fonte:'Seleção para comparação'});
+    else $('ideiasResultado').innerHTML='';
   });
 }
-async function pedirIdeias(){
-  const caixa=$('ideiasResultado');
-  const lugar=lugares[ideiaLugar??compararSel[0]??0];
-  if(!lugar){caixa.textContent='Faça uma varredura primeiro e toque em “Ideias aqui” num lugar.';return;}
-  const pedido=$('ideiaPedido').value.trim()||('o que posso fazer de diferente em '+lugar.nome+' com minha parceira?');
-  const trabalho=iniciarTrabalhoIA({
-    titulo:'ideias em '+lugar.nome,
-    etapas:['Entendendo a pergunta','Conferindo o que o lugar oferece (mapa + site oficial)','Montando as ideias'],
-    mapaFases:{entendendo:0,web:1,conferindo:1,montando:2},
-    detalheInicial:'Conferindo o que '+lugar.nome+' confirma oferecer…'
-  });
-  caixaTrabalhando(caixa,'💡 Ideias para '+lugar.nome);
-  caixa.scrollIntoView({behavior:'smooth',block:'center'});
-  try{
-    trabalho.etapa(1);
-    const resp=await chamarIA({tarefa:'ideias',pedido,lugar,companhia:$('companhia').value},trabalho,
-      parcial=>{caixa.textContent='🤖 IA respondendo (ainda escrevendo…):\n'+parcial;});
-    if(trabalho.cancelado)return;
-    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+') — '+lugar.nome+':\n':'')+(resp.texto||'Sem resposta da IA agora.');
-    trabalho.concluir('Ideias prontas logo acima.');
-  }catch(e){
-    if(trabalho.cancelado){caixa.textContent='Procura de ideias cancelada por você.';return;}
-    trabalho.falhar(e);
-    caixa.textContent='⚠️ A IA parou: '+mensagemErro(e)+'. Toque em “Ideias com IA” para tentar de novo.';
-  }
-}
-async function pedirComparacao(){
-  const caixa=$('ideiasResultado');
-  if(compararSel.length!==2){caixa.textContent='Marque 2 lugares em “Comparar” nos cartões abaixo e toque de novo.';return;}
-  const dois=compararSel.map(i=>lugares[i]);
-  const trabalho=iniciarTrabalhoIA({
-    titulo:'comparando dois lugares',
-    etapas:['Conferindo os dois lugares (mapa + site oficial)','Comparando item a item','Montando o veredito'],
-    mapaFases:{web:0,conferindo:0,montando:2},
-    detalheInicial:'Comparando '+dois[0].nome+' × '+dois[1].nome+'…'
-  });
-  caixaTrabalhando(caixa,'⚖️ '+dois[0].nome+' × '+dois[1].nome);
-  caixa.scrollIntoView({behavior:'smooth',block:'center'});
-  try{
-    const resp=await chamarIA({tarefa:'comparar',lugares:dois,companhia:$('companhia').value},trabalho,
-      parcial=>{caixa.textContent='🤖 IA respondendo (ainda escrevendo…):\n'+parcial;});
-    if(trabalho.cancelado)return;
-    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+'):\n':'')+(resp.texto||'Sem resposta da IA agora.');
-    trabalho.concluir('Comparação pronta logo acima.');
-  }catch(e){
-    if(trabalho.cancelado){caixa.textContent='Comparação cancelada por você.';return;}
-    trabalho.falhar(e);
-    caixa.textContent='⚠️ A IA parou: '+mensagemErro(e)+'. Toque em “Comparar os 2 marcados” para tentar de novo.';
-  }
-}
+
 function irParaLugar(i){
   const el=$('lugar-'+i);if(!el)return;
   document.querySelectorAll('.lugar.destaque').forEach(x=>x.classList.remove('destaque'));
@@ -1124,15 +1328,11 @@ function hashSimples(texto){
   let h=5381;for(let i=0;i<texto.length;i++)h=((h<<5)+h+texto.charCodeAt(i))>>>0;
   return h.toString(36);
 }
-async function chamarIA(corpo,trabalho,aoParcial){
-  const chaveCache='radar-ia:'+hashSimples(JSON.stringify(corpo));
-  const guardada=cacheLer(chaveCache,10*60*1000);
-  if(guardada&&guardada.texto){
-    if(trabalho)trabalho.detalhe('Resposta igual guardada da última procura — usando na hora.');
-    return {...guardada,cache:true};
-  }
+
+// Chama /api/ia com pelo menos 2 tentativas automáticas antes de recorrer à contingência local
+async function chamarIAUmaVez(corpo,trabalho,aoParcial){
   const r=await fetchComTeto('/api/ia',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({...corpo,stream:true})},90000,trabalho?trabalho.sinal:null);
+    body:JSON.stringify({...corpo,stream:true})},34000,trabalho?trabalho.sinal:null);
   if(!r.ok){
     let detalhe='';try{detalhe=(await r.json()).erro||'';}catch(e){}
     throw new Error('o servidor da IA respondeu '+r.status+(detalhe?': '+detalhe:''));
@@ -1156,74 +1356,417 @@ async function chamarIA(corpo,trabalho,aoParcial){
         else if(ev.tipo==='erro')throw new Error(ev.texto||'a IA não respondeu');
       }
     }
-    if(!resultado)throw new Error('a resposta da IA cortou no meio (rede ou servidor)');
+    if(!resultado)throw new Error('a resposta da IA cortou no meio');
   }else{
     resultado=await r.json();
   }
-  if(resultado&&resultado.texto&&!resultado.semChave)cacheGravar(chaveCache,{fonte:resultado.fonte,texto:resultado.texto});
+  if(!resultado||!resultado.texto)throw new Error('a IA devolveu resposta vazia');
   return resultado;
 }
-async function coletarParaRoteiro(destino,trabalho){
-  const filtros=['comer','bares','turistico','lazer','shows'];
-  origem=await resolverOrigem(destino,trabalho?trabalho.sinal:null);
-  if(trabalho)trabalho.etapa(1,'Buscando 5 tipos de lugar ao mesmo tempo em '+origem.nome+'…');
-  let prontos=0;const todos=[];
-  const tarefas=filtros.map(async id=>{
-    const cat=CATS.find(c=>c.id===id);
-    const achados=await buscarCategoria(cat,origem,{sinal:trabalho?trabalho.sinal:null,raio:8000});
-    prontos++;
-    todos.push(...achados.slice(0,6));
-    // Lugares aparecem assim que cada tipo chega, sem esperar os outros.
-    lugares=[...todos];mostrar(cat);
-    if(trabalho)trabalho.detalhe('Já achei '+todos.length+' lugares ('+prontos+' de 5 tipos prontos) — lista abaixo, IA ainda trabalhando…');
-    return achados;
-  });
-  const resultados=await Promise.allSettled(tarefas);
-  if(trabalho&&trabalho.cancelado)throw new Error('cancelado');
-  const falhas=resultados.filter(x=>x.status==='rejected').length;
-  if(falhas&&trabalho)trabalho.detalhe(falhas+' tipo(s) de lugar não responderam no mapa; seguindo com os '+todos.length+' achados.');
-  const vistos=new Set();
-  return todos.filter(l=>{const k=l.nome+'|'+l.lat+'|'+l.lon;if(vistos.has(k))return false;vistos.add(k);return true;});
+
+async function chamarIA(corpo,trabalho,aoParcial,fallbackFn){
+  const chaveCache='radar-ia:'+hashSimples(JSON.stringify(corpo));
+  const guardada=cacheLer(chaveCache,10*60*1000);
+  if(guardada&&guardada.texto){
+    if(trabalho)trabalho.detalhe('Resposta igual guardada da última procura — usando na hora.');
+    return {...guardada,cache:true};
+  }
+  let ultimoErro=null;
+  const maxTentativas=2;
+  for(let tentativa=1;tentativa<=maxTentativas;tentativa++){
+    if(trabalho&&trabalho.cancelado)throw new Error('cancelado');
+    try{
+      if(tentativa>1&&trabalho){
+        trabalho.detalhe(`Tentativa ${tentativa} de ${maxTentativas} com a IA…`);
+      }
+      const resultado=await chamarIAUmaVez(corpo,trabalho,aoParcial);
+      if(resultado&&resultado.texto&&!resultado.semChave&&!resultado.contingencia){
+        cacheGravar(chaveCache,{fonte:resultado.fonte,texto:resultado.texto});
+      }
+      return resultado;
+    }catch(e){
+      if(trabalho&&trabalho.cancelado)throw e;
+      ultimoErro=e;
+      if(tentativa<maxTentativas){
+        if(trabalho)trabalho.detalhe(`IA demorou ou falhou (${mensagemErro(e)}). Tentando de novo (${tentativa+1}/${maxTentativas})…`);
+        await esperar(950*tentativa,trabalho?trabalho.sinal:null);
+      }
+    }
+  }
+  if(typeof fallbackFn==='function'){
+    return {
+      fonte:'OpenStreetMap (dados reais do mapa)',
+      contingencia:true,
+      texto:fallbackFn('a IA não respondeu após '+maxTentativas+' tentativas: '+mensagemErro(ultimoErro))
+    };
+  }
+  throw ultimoErro||new Error('a IA não respondeu agora');
 }
+
+async function buscarLivre(){
+  const pedido=$('livre').value.trim();
+  const caixa=$('livreResultado');
+  if(!pedido){renderResposta(caixa,'Escreva o que procura, do seu jeito, que a IA busca pra você.',{fonte:'Busca livre'});return;}
+  const ent=interpretarLivre(pedido);
+  const cat=CATS.find(c=>c.id===ent.categoria)||CATS[0];
+  const cidadeDigitada=$('cidade').value.trim();
+  const cidadeAlvo=ent.regiao||cidadeDigitada||(origem?(origem.consulta||origem.nome):'')||localStorage.getItem('radar-cidade')||'';
+  if(cidadeAlvo&&!cidadeDigitada)$('cidade').value=cidadeAlvo;
+
+  const entendeu='IA entendeu: '+cat.nome
+    +(ent.comodidades.length?' · comodidades: '+ent.comodidades.join(', ')+' (com sinônimos: hidro=hidromassagem/jacuzzi/ofurô/spa, cascata=queda d\'água)':'')
+    +(ent.precoMax?' · até R$ '+ent.precoMax:'')
+    +(ent.companhia?' · '+ent.companhia:'')
+    +(ent.qualidade?' · avaliações boas':'')
+    +(cidadeAlvo?' · região: '+cidadeAlvo:'');
+
+  const trabalho=iniciarTrabalhoIA({
+    titulo:'busca livre',
+    etapas:['Entendendo o pedido','Preparando lugares reais','Procurando fontes na web','Conferindo o que é confirmado','Montando a recomendação'],
+    mapaFases:{entendendo:0,buscando:1,web:2,conferindo:3,montando:4},
+    detalheInicial:entendeu
+  });
+  caixaTrabalhando(caixa,entendeu);
+  $('btnLivre').disabled=true;
+
+  try{
+    $('descricao').value=pedido;
+    selecionarCategoria(cat.id,false);
+
+    // 1) Resolve origem reaproveitando coordenadas já geocodificadas se for a mesma cidade
+    trabalho.etapa(1,'Verificando região e lugares reais já carregados…');
+    let origemAtual=origem;
+    try{
+      origemAtual=await resolverOrigem(cidadeAlvo,trabalho.sinal);
+    }catch(e){
+      if(trabalho.cancelado)return;
+      if(!origemAtual)origemAtual=cacheLer('radar-ultima-origem',7*24*60*60*1000);
+    }
+
+    // 2) Reaproveita lugares já carregados na tela/cache compatíveis com a categoria e região!
+    let baseReaproveitada=lerLugaresReaproveitaveis(cat.id,origemAtual,pedido);
+    let achados=baseReaproveitada;
+    let usouReaproveitados=false;
+
+    if(baseReaproveitada.length>=5&&(!cidadeAlvo||Core.mesmaRegiao(origemAtual,cidadeAlvo))){
+      usouReaproveitados=true;
+      trabalho.detalhe(`Reaproveitando ${baseReaproveitada.length} lugares reais de ${cat.nome} já achados em ${origemAtual?origemAtual.nome:cidadeAlvo}…`);
+    }else if(origemAtual){
+      trabalho.detalhe(`Buscando lugares reais de ${cat.nome} perto de ${origemAtual.nome} (raio adaptativo)…`);
+      try{
+        const novos=await buscarCategoria(cat,origemAtual,{
+          sinal:trabalho.sinal,
+          raios:[5000,12000,25000],
+          minQtd:5,
+          aoAmpliar:raio=>trabalho.detalhe(`Ampliando busca de ${cat.nome} para ${(raio/1000).toFixed(0)} km…`)
+        });
+        if(trabalho.cancelado)return;
+        achados=Core.filtrarLugaresPorCategoria(Core.deduplicarLugares([...novos,...baseReaproveitada]),cat.id,pedido);
+      }catch(e){
+        if(trabalho.cancelado)return;
+        // Se a busca nova falhar, segue com os lugares já carregados sem parar!
+        achados=baseReaproveitada;
+        if(achados.length){
+          usouReaproveitados=true;
+          trabalho.detalhe(`Serviço do mapa instável — usando os ${achados.length} lugares reais já carregados.`);
+        }
+      }
+    }
+
+    // Garante filtro estrito (motel = só motel) e ordena por comodidades confirmadas + distância
+    const ordenados=Core.filtrarLugaresPorCategoria(achados,cat.id,pedido).sort((a,b)=>{
+      const pa=ent.comodidades.filter(c=>(a.comodidades||[]).includes(c)).length;
+      const pb=ent.comodidades.filter(c=>(b.comodidades||[]).includes(c)).length;
+      return pb-pa||((a.distanciaKm??99)-(b.distanciaKm??99));
+    });
+
+    if(ordenados.length){
+      lugares=ordenados;
+      iniciarRevelacao();
+      mostrar(cat);
+      if(window.__radar3d)window.__radar3d.lugares();
+    }
+
+    const previa=ordenados.length
+      ?`✅ ${usouReaproveitados?'Reaproveitando':'Achei'} ${ordenados.length} lugares reais de ${cat.nome} (lista completa abaixo). Mais relevantes:\n`
+        +ordenados.slice(0,5).map((l,i)=>(i+1)+'. '+l.nome+(l.distanciaKm!=null?' — '+l.distanciaKm.toFixed(1).replace('.',',')+' km':'')
+          +(l.comodidades&&l.comodidades.length?' · confirmado no mapa: '+l.comodidades.join(', '):'')).join('\n')
+      :'ℹ️ Mapa não retornou novos lugares agora; consultando fontes reais na web para responder.';
+
+    caixaTrabalhando(caixa,entendeu+'\n'+previa);
+    trabalho.etapa(2,'Procurando na web: sites oficiais, guias e avaliações públicas…');
+
+    const destinoTexto=origemAtual?origemAtual.nome:cidadeAlvo;
+    const resp=await chamarIA(
+      {
+        tarefa:'livre',pedido,interpretado:ent,
+        companhia:ent.companhia||$('companhia').value,
+        destino:destinoTexto,
+        lugares:ordenados.slice(0,10)
+      },
+      trabalho,
+      parcial=>{
+        renderResposta(caixa,entendeu+'\n'+previa+'\n\n'+parcial,{fonte:'🤖 IA escrevendo…',expandida:true});
+      },
+      motivo=>Core.montarFallbackLivre({pedido,interpretado:ent,destino:destinoTexto,lugares:ordenados,motivo})
+    );
+    if(trabalho.cancelado)return;
+
+    const rotuloFonte=resp.contingencia
+      ?'🗺️ Dados reais do OpenStreetMap (contingência — IA indisponível agora)'
+      :'🤖 IA ('+(resp.fonte||'Radar')+(resp.cache?', resposta em cache':'')+')';
+    renderResposta(caixa,entendeu+'\n'+previa+'\n\n'+resp.texto,{fonte:rotuloFonte});
+    trabalho.concluir(resp.contingencia
+      ?'Resumo pronto com os dados reais do mapa logo acima.'
+      :'Recomendação pronta — lugares e fontes logo acima.');
+  }catch(e){
+    if(trabalho.cancelado){renderResposta(caixa,entendeu+'\nProcura cancelada por você. Os lugares já achados continuam na lista abaixo.',{fonte:'Cancelado'});return;}
+    // Última linha de defesa: nunca deixa tela vazia se houver lugares reais
+    const reserva=lerLugaresReaproveitaveis(cat.id,origem,pedido);
+    const textoReserva=Core.montarFallbackLivre({pedido,interpretado:ent,destino:cidadeAlvo,lugares:reserva,motivo:mensagemErro(e)});
+    renderResposta(caixa,entendeu+'\n\n'+textoReserva,{fonte:'🗺️ Dados reais do mapa (contingência)'});
+    trabalho.concluir('Exibindo os dados reais disponíveis do mapa.');
+  }finally{$('btnLivre').disabled=false;}
+}
+
+async function coletarParaRoteiro(destino,clima,trabalho){
+  const querMotel=Core.ehPedidoMotel(destino+' '+clima,null);
+  const mapaClima={
+    'Romântico':['comer','turistico','bares','lazer'],
+    'Animado / noite':['bares','balada','shows','comer'],
+    'Família':['lazer','turistico','comer'],
+    'Turístico':['turistico','comer','lazer','shows'],
+    'Gastronômico':['comer','bares','lazer'],
+    'Relax':['lazer','turistico','comer']
+  };
+  const filtros=querMotel?['motel']:(mapaClima[clima]||['comer','bares','turistico','lazer']);
+
+  // 1) Resolve origem reaproveitando coordenadas já geocodificadas se for a mesma região
+  let origemRoteiro=origem;
+  try{
+    origemRoteiro=await resolverOrigem(destino,trabalho?trabalho.sinal:null);
+  }catch(e){
+    if(trabalho&&trabalho.cancelado)throw e;
+    if(!origemRoteiro)origemRoteiro=cacheLer('radar-ultima-origem',7*24*60*60*1000);
+    if(!origemRoteiro)throw e;
+  }
+
+  // 2) Coleta lugares já carregados na tela/cache (separando os que já batem com o roteiro da reserva geral)
+  const jaCarregados=lerLugaresReaproveitaveis(querMotel?'motel':null,origemRoteiro,querMotel?'motel':'');
+  const filtrosSet=new Set(filtros);
+  const todos=jaCarregados.filter(l=>filtrosSet.has(l.categoriaId));
+  if(todos.length&&trabalho){
+    trabalho.etapa(1,`Reaproveitando ${todos.length} lugares reais já carregados em ${origemRoteiro.nome}. Completando categorias…`);
+  }else if(trabalho){
+    trabalho.etapa(1,`Buscando ${filtros.length} categorias leves em ${origemRoteiro.nome}…`);
+  }
+
+  // 3) Consultas divididas por categoria com ritmo controlado (1 por vez com pequeno intervalo)
+  // para NÃO estourar limite 429 do Overpass, e nunca abortar se 1 categoria falhar!
+  let prontos=0,falhas=0;
+  for(let i=0;i<filtros.length;i++){
+    if(trabalho&&trabalho.cancelado)throw new Error('cancelado');
+    const id=filtros[i];
+    const cat=CATS.find(c=>c.id===id);
+    if(!cat)continue;
+    // Se já temos >= 4 lugares dessa categoria na região, reaproveita sem bater no Overpass!
+    const jaDessaCat=todos.filter(l=>l.categoriaId===id);
+    if(jaDessaCat.length>=4){
+      prontos++;
+      if(trabalho)trabalho.detalhe(`Reaproveitando ${jaDessaCat.length} lugares de ${cat.nome} (${prontos}/${filtros.length} prontos)…`);
+      continue;
+    }
+    if(i>0)await esperar(320,trabalho?trabalho.sinal:null);
+    try{
+      if(trabalho)trabalho.detalhe(`Buscando ${cat.nome} em ${origemRoteiro.nome} (${prontos+1}/${filtros.length})…`);
+      const achados=await buscarCategoria(cat,origemRoteiro,{
+        sinal:trabalho?trabalho.sinal:null,
+        raios:[4500,10000],
+        minQtd:3,
+        limite:24,
+        maxTentativas:3,
+        tetoMs:6500
+      });
+      prontos++;
+      todos.push(...achados.slice(0,6));
+      const unicos=Core.deduplicarLugares(querMotel?todos.filter(Core.ehMotelEstrito):todos);
+      if(unicos.length){lugares=unicos;mostrar(cat);}
+      if(trabalho)trabalho.detalhe(`Já tenho ${unicos.length} lugares reais (${prontos}/${filtros.length} categorias prontas)…`);
+    }catch(e){
+      if(trabalho&&trabalho.cancelado)throw e;
+      falhas++;
+      if(trabalho)trabalho.detalhe(`${cat.nome} não respondeu agora — seguindo com os outros (${todos.length} lugares reais até aqui)…`);
+    }
+  }
+
+  // Se o mapa falhou em trazer novas categorias, aproveita os lugares já carregados na tela como base!
+  const combinados=todos.length>=3?todos:[...todos,...jaCarregados];
+  let final=Core.deduplicarLugares(querMotel?combinados.filter(Core.ehMotelEstrito):combinados)
+    .sort((a,b)=>(a.distanciaKm??99)-(b.distanciaKm??99));
+  if(final.length){
+    lugares=final;
+    iniciarRevelacao();
+    mostrar(CATS.find(c=>c.id===catAtiva));
+    if(window.__radar3d)window.__radar3d.lugares();
+  }
+  if(falhas&&trabalho){
+    trabalho.detalhe(`${falhas} categoria(s) falharam no mapa; seguindo com ${final.length} lugares reais.`);
+  }
+  return {origem:origemRoteiro,achados:final};
+}
+
+async function pedirIdeias(){
+  const caixa=$('ideiasResultado');
+  const pedidoBruto=$('ideiaPedido').value.trim();
+  const querMotelExplicito=Core.ehPedidoMotel(pedidoBruto,null);
+  let lugar=lugares[ideiaLugar??compararSel[0]??0];
+  if(querMotelExplicito&&lugar&&!Core.ehMotelEstrito(lugar)){
+    lugar=lugares.find(Core.ehMotelEstrito)||null;
+  }
+  if(!lugar){renderResposta(caixa,'Faça uma varredura primeiro e toque em “Ideias aqui” num lugar.',{fonte:'Ideias com IA'});return;}
+  const pedido=pedidoBruto||('o que posso fazer de diferente em '+lugar.nome+' com minha parceira?');
+  const trabalho=iniciarTrabalhoIA({
+    titulo:'ideias em '+lugar.nome,
+    etapas:['Entendendo a pergunta','Conferindo o que o lugar oferece (mapa + site oficial)','Montando as ideias'],
+    mapaFases:{entendendo:0,web:1,conferindo:1,montando:2},
+    detalheInicial:'Conferindo o que '+lugar.nome+' confirma oferecer…'
+  });
+  caixaTrabalhando(caixa,'💡 Ideias para '+lugar.nome);
+  caixa.scrollIntoView({behavior:'smooth',block:'center'});
+  try{
+    trabalho.etapa(1);
+    const resp=await chamarIA(
+      {tarefa:'ideias',pedido,lugar,companhia:$('companhia').value},
+      trabalho,
+      parcial=>{renderResposta(caixa,parcial,{fonte:'🤖 IA escrevendo ideias para '+lugar.nome+'…',expandida:true});},
+      motivo=>Core.montarFallbackIdeias({lugar,pedido,companhia:$('companhia').value,motivo})
+    );
+    if(trabalho.cancelado)return;
+    const rotulo=resp.contingencia
+      ?'🗺️ Dados reais do mapa — '+lugar.nome+' (contingência)'
+      :'🤖 IA ('+(resp.fonte||'Radar')+') — '+lugar.nome;
+    renderResposta(caixa,resp.texto,{fonte:rotulo});
+    trabalho.concluir('Ideias prontas logo acima.');
+  }catch(e){
+    if(trabalho.cancelado){renderResposta(caixa,'Procura de ideias cancelada por você.',{fonte:'Cancelado'});return;}
+    const txt=Core.montarFallbackIdeias({lugar,pedido,companhia:$('companhia').value,motivo:mensagemErro(e)});
+    renderResposta(caixa,txt,{fonte:'🗺️ Dados reais do mapa (contingência)'});
+    trabalho.concluir('Exibindo resumo com os dados reais do mapa.');
+  }
+}
+
+async function pedirComparacao(){
+  const caixa=$('ideiasResultado');
+  if(compararSel.length!==2){renderResposta(caixa,'Marque 2 lugares em “Comparar” nos cartões abaixo e toque de novo.',{fonte:'Comparação'});return;}
+  let dois=compararSel.map(i=>lugares[i]).filter(Boolean);
+  const pedidoIdeia=$('ideiaPedido').value.trim();
+  const querMotelExplicito=Core.ehPedidoMotel(pedidoIdeia,null);
+  if(querMotelExplicito){
+    dois=dois.filter(Core.ehMotelEstrito);
+    if(dois.length<2){
+      renderResposta(caixa,'Quando o pedido for motel, marque 2 motéis reais para comparar.',{fonte:'Comparação'});
+      return;
+    }
+  }
+  const catComp=dois.every(x=>x.categoriaId===dois[0].categoriaId)?dois[0].categoriaId:'';
+  const trabalho=iniciarTrabalhoIA({
+    titulo:'comparando dois lugares',
+    etapas:['Conferindo os dois lugares (mapa + site oficial)','Comparando item a item','Montando o veredito'],
+    mapaFases:{web:0,conferindo:0,montando:2},
+    detalheInicial:'Comparando '+dois[0].nome+' × '+dois[1].nome+'…'
+  });
+  caixaTrabalhando(caixa,'⚖️ '+dois[0].nome+' × '+dois[1].nome);
+  caixa.scrollIntoView({behavior:'smooth',block:'center'});
+  try{
+    const resp=await chamarIA(
+      {tarefa:'comparar',lugares:dois,companhia:$('companhia').value,interpretado:catComp?{categoria:catComp}:undefined},
+      trabalho,
+      parcial=>{renderResposta(caixa,parcial,{fonte:'🤖 IA comparando '+dois[0].nome+' × '+dois[1].nome+'…',expandida:true});},
+      motivo=>Core.montarFallbackComparar({lugares:dois,companhia:$('companhia').value,motivo})
+    );
+    if(trabalho.cancelado)return;
+    const rotulo=resp.contingencia
+      ?'🗺️ Comparação com dados reais do mapa (contingência)'
+      :'🤖 IA ('+(resp.fonte||'Radar')+') — '+dois[0].nome+' × '+dois[1].nome;
+    renderResposta(caixa,resp.texto,{fonte:rotulo});
+    trabalho.concluir('Comparação pronta logo acima.');
+  }catch(e){
+    if(trabalho.cancelado){renderResposta(caixa,'Comparação cancelada por você.',{fonte:'Cancelado'});return;}
+    const txt=Core.montarFallbackComparar({lugares:dois,companhia:$('companhia').value,motivo:mensagemErro(e)});
+    renderResposta(caixa,txt,{fonte:'🗺️ Dados reais do mapa (contingência)'});
+    trabalho.concluir('Comparação exibida com os dados reais do mapa.');
+  }
+}
+
 $('btnBuscar').onclick=()=>buscar();
 $('btnIdeias').onclick=pedirIdeias;
 $('btnComparar').onclick=pedirComparacao;
 $('btnLivre').onclick=buscarLivre;
 $('livre').addEventListener('keydown',e=>{if(e.key==='Enter')buscarLivre();});
 document.querySelectorAll('.exemplos button').forEach(b=>b.onclick=()=>{$('livre').value=b.dataset.ex;buscarLivre();});
+
 $('btnRoteiro').onclick=async()=>{
-  const destino=$('destino').value.trim();
+  const destinoDigitado=$('destino').value.trim();
+  const cidadeDigitada=$('cidade').value.trim();
+  const destino=destinoDigitado||cidadeDigitada||(origem?(origem.consulta||origem.nome):'')||localStorage.getItem('radar-cidade')||'';
   const caixa=$('roteiro');
-  if(!destino){caixa.textContent='Coloque pra onde você vai que a IA monta o roteiro.';return;}
+  if(!destino){renderResposta(caixa,'Coloque pra onde você vai (ou preencha “Sua cidade ou bairro”) que a IA monta o roteiro.',{fonte:'Roteiro automático'});return;}
+  if(!destinoDigitado)$('destino').value=destino;
+  if(!cidadeDigitada)$('cidade').value=destino;
+
+  const clima=$('clima').value;
+  const companhia=$('companhia').value;
   const trabalho=iniciarTrabalhoIA({
     titulo:'roteiro automático',
-    etapas:['Entendendo o destino','Buscando lugares reais','Conferindo as opções','Montando o roteiro'],
+    etapas:['Entendendo o destino','Buscando / reaproveitando lugares reais','Conferindo as opções','Montando o roteiro'],
     mapaFases:{entendendo:0,buscando:1,web:2,conferindo:2,montando:3},
-    detalheInicial:'Destino: '+destino+' · '+$('clima').value+' · '+$('companhia').value
+    detalheInicial:'Destino: '+destino+' · '+clima+' · '+companhia
   });
   caixaTrabalhando(caixa,'🗺️ Roteiro para '+destino);
   $('btnRoteiro').disabled=true;
+
   try{
-    const achados=await coletarParaRoteiro(destino,trabalho);
+    const {origem:origemRoteiro,achados}=await coletarParaRoteiro(destino,clima,trabalho);
     if(trabalho.cancelado)return;
-    if(!achados.length)throw new Error('não achei lugares reais suficientes em '+destino+'. Confira o nome da cidade/bairro e tente de novo');
-    caixaTrabalhando(caixa,'✅ Já achei '+achados.length+' lugares reais (lista abaixo). Agora a IA monta a ordem do passeio…');
-    trabalho.etapa(3,'Montando o roteiro com os '+achados.length+' lugares reais…');
-    const resp=await chamarIA({tarefa:'roteiro',destino,clima:$('clima').value,companhia:$('companhia').value,lugares:achados},trabalho,
-      parcial=>{caixa.textContent='🤖 IA montando o roteiro (ainda escrevendo…):\n'+parcial;});
+    const baseFinal=achados.length?achados:lerLugaresReaproveitaveis(null,origemRoteiro,destino);
+    if(!baseFinal.length){
+      const msg=Core.montarFallbackRoteiro({destino,clima,companhia,lugares:[],motivo:'mapa não retornou lugares agora'});
+      renderResposta(caixa,msg,{fonte:'🗺️ Roteiro — sem lugares no mapa agora'});
+      trabalho.concluir('Não houve retorno do mapa agora — veja a orientação acima.');
+      return;
+    }
+    const nomeDestino=origemRoteiro?origemRoteiro.nome:destino;
+    caixaTrabalhando(caixa,`✅ Já tenho ${baseFinal.length} lugares reais em ${nomeDestino} (lista abaixo). Agora a IA monta o roteiro…`);
+    trabalho.etapa(3,`Montando o roteiro com os ${baseFinal.length} lugares reais…`);
+    const resp=await chamarIA(
+      {tarefa:'roteiro',destino:nomeDestino,clima,companhia,lugares:baseFinal.slice(0,25)},
+      trabalho,
+      parcial=>{renderResposta(caixa,parcial,{fonte:'🤖 IA montando o roteiro…',expandida:true});},
+      motivo=>Core.montarFallbackRoteiro({destino:nomeDestino,clima,companhia,lugares:baseFinal,motivo})
+    );
     if(trabalho.cancelado)return;
-    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+'):\n':'')+(resp.texto||'Sem resposta da IA agora. Os lugares reais achados estão na lista abaixo.');
-    trabalho.concluir('Roteiro pronto logo acima.');
+    const rotulo=resp.contingencia
+      ?'🗺️ Roteiro montado com dados reais do OpenStreetMap (contingência)'
+      :'🤖 IA ('+(resp.fonte||'Radar')+') — Roteiro em '+nomeDestino;
+    renderResposta(caixa,resp.texto,{fonte:rotulo});
+    trabalho.concluir(resp.contingencia
+      ?'Roteiro montado com os lugares reais do mapa logo acima.'
+      :'Roteiro pronto logo acima.');
   }catch(e){
-    if(trabalho.cancelado){caixa.textContent='Roteiro cancelado por você. Os lugares já achados continuam na lista abaixo.';return;}
-    trabalho.falhar(e);
-    caixa.textContent='⚠️ A IA parou: '+mensagemErro(e)+'.\nOs lugares reais já achados estão na lista abaixo. Toque em “Montar meu roteiro com IA” para tentar de novo.';
+    if(trabalho.cancelado){renderResposta(caixa,'Roteiro cancelado por você. Os lugares já achados continuam na lista abaixo.',{fonte:'Cancelado'});return;}
+    const reserva=lerLugaresReaproveitaveis(null,origem,destino);
+    const txt=Core.montarFallbackRoteiro({destino,clima,companhia,lugares:reserva,motivo:mensagemErro(e)});
+    renderResposta(caixa,txt,{fonte:'🗺️ Roteiro com dados reais do mapa (contingência)'});
+    trabalho.concluir('Roteiro exibido com os lugares reais disponíveis.');
   }finally{$('btnRoteiro').disabled=false;}
 };
+
 $('btnTroca').onclick=async()=>{
   const pedido=$('troca').value.trim();
   const caixa=$('roteiro');
-  if(!pedido){caixa.textContent='Escreva o que quer trocar que a IA sugere outra parada.';return;}
+  if(!pedido){renderResposta(caixa,'Escreva o que quer trocar que a IA sugere outra parada.',{fonte:'Trocar parada'});return;}
+  const destino=$('destino').value.trim()||$('cidade').value.trim()||(origem?origem.nome:'');
+  const base=Core.filtrarLugaresPorCategoria(lugares.length?lugares:lerLugaresReaproveitaveis(null,origem,pedido),null,pedido);
   const trabalho=iniciarTrabalhoIA({
     titulo:'trocando parada',
     etapas:['Entendendo a troca','Conferindo os lugares achados','Montando a sugestão'],
@@ -1234,15 +1777,23 @@ $('btnTroca').onclick=async()=>{
   $('btnTroca').disabled=true;
   try{
     trabalho.etapa(1);
-    const resp=await chamarIA({tarefa:'trocar',pedido,destino:$('destino').value||$('cidade').value,companhia:$('companhia').value,lugares},trabalho,
-      parcial=>{caixa.textContent='🤖 IA respondendo (ainda escrevendo…):\n'+parcial;});
+    const resp=await chamarIA(
+      {tarefa:'trocar',pedido,destino,companhia:$('companhia').value,lugares:base},
+      trabalho,
+      parcial=>{renderResposta(caixa,parcial,{fonte:'🤖 IA sugerindo troca…',expandida:true});},
+      motivo=>Core.montarFallbackTroca({pedido,lugares:base,motivo})
+    );
     if(trabalho.cancelado)return;
-    caixa.textContent=(resp.fonte?'IA ('+resp.fonte+'):\n':'')+(resp.texto||'Sem resposta da IA agora.');
+    const rotulo=resp.contingencia
+      ?'🗺️ Sugestão de troca com dados reais do mapa (contingência)'
+      :'🤖 IA ('+(resp.fonte||'Radar')+') — Troca de parada';
+    renderResposta(caixa,resp.texto,{fonte:rotulo});
     trabalho.concluir('Sugestão de troca pronta logo acima.');
   }catch(e){
-    if(trabalho.cancelado){caixa.textContent='Troca cancelada por você.';return;}
-    trabalho.falhar(e);
-    caixa.textContent='⚠️ A IA parou: '+mensagemErro(e)+'. Toque em “Trocar parada com IA” para tentar de novo.';
+    if(trabalho.cancelado){renderResposta(caixa,'Troca cancelada por você.',{fonte:'Cancelado'});return;}
+    const txt=Core.montarFallbackTroca({pedido,lugares:base,motivo:mensagemErro(e)});
+    renderResposta(caixa,txt,{fonte:'🗺️ Sugestão com dados reais (contingência)'});
+    trabalho.concluir('Sugestão exibida com os dados reais do mapa.');
   }finally{$('btnTroca').disabled=false;}
 };
 </script>

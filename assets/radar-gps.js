@@ -65,6 +65,7 @@
     arvoresCorredor: [],
     corredorCentroPos: null,
     filtroDistanciaPrediosPos: null,
+    ultimaAssinaturaCena: '',
     camSeguindoCarro: false,
     ultimaCamPos: null,
     paddingCacheH: 0,
@@ -957,52 +958,61 @@
 
     const texturasArq = criarTexturasArquitetura3D(THREE);
 
-    // Geometrias base compartilhadas (pivotadas no chão y = 0 para assentamento perfeito)
+    // Geometrias base compartilhadas (pivotadas no chão y = 0 para assentamento perfeito e zero realocação na GPU)
     const geoCaixaUnit = new THREE.BoxGeometry(1, 1, 1);
     geoCaixaUnit.translate(0, 0.5, 0);
     const geoTelhadoUnit = criarGeometriaTelhadoDuasAguas(THREE);
     const geoToldoUnit = new THREE.BoxGeometry(1.02, 0.30, 1.95);
     geoToldoUnit.rotateX(0.32);
+    const geoTroncoUnit = new THREE.CylinderGeometry(0.22, 0.34, 2.5, 6);
+    geoTroncoUnit.translate(0, 1.25, 0);
+    const geoCopaUnit = new THREE.IcosahedronGeometry(1.9, 1);
+    geoCopaUnit.scale(1.0, 1.15, 1.0);
+    geoCopaUnit.translate(0, 4.0, 0);
+    const geoCopaTopoUnit = new THREE.IcosahedronGeometry(1.28, 1);
+    geoCopaTopoUnit.translate(0.22, 5.25, -0.14);
+    const geoPosteHasteUnit = new THREE.CylinderGeometry(0.09, 0.13, 6.2, 6);
+    geoPosteHasteUnit.translate(0, 3.1, 0);
+    const geoPosteLampUnit = new THREE.BoxGeometry(0.52, 0.18, 1.15);
+    geoPosteLampUnit.translate(0, 6.18, 0.52);
 
-    // Materiais arquitetônicos compartilhados (sólidos + par translúcido só para o prédio entre câmera e carro; topo liso sem janelas)
+    const geometriasCompartilhadas = [
+      geoCaixaUnit, geoTelhadoUnit, geoToldoUnit,
+      geoTroncoUnit, geoCopaUnit, geoCopaTopoUnit,
+      geoPosteHasteUnit, geoPosteLampUnit
+    ];
+
+    // Materiais arquitetônicos compartilhados (sólidos leves, zero passes fantasmas ociosos na GPU; topo liso sem janelas)
     const matPredioLadoS = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.predio });
-    const matPredioLadoG = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.predio, transparent: true, opacity: 0.17, depthWrite: false });
     const matTopoLisoS = new THREE.MeshLambertMaterial({ color: 0xe6edf5 });
-    const matTopoLisoG = new THREE.MeshLambertMaterial({ color: 0xe6edf5, transparent: true, opacity: 0.14, depthWrite: false });
     const matPredioSolido = [matPredioLadoS, matPredioLadoS, matTopoLisoS, matTopoLisoS, matPredioLadoS, matPredioLadoS];
-    const matPredioGhost = [matPredioLadoG, matPredioLadoG, matTopoLisoG, matTopoLisoG, matPredioLadoG, matPredioLadoG];
 
     const matLajeSolido = new THREE.MeshLambertMaterial({ color: 0xe8eff7 });
-    const matLajeGhost = new THREE.MeshLambertMaterial({ color: 0xe8eff7, transparent: true, opacity: 0.14, depthWrite: false });
     const matCoberturaSolido = new THREE.MeshLambertMaterial({ color: 0xcbd8e6 });
-    const matCoberturaGhost = new THREE.MeshLambertMaterial({ color: 0xcbd8e6, transparent: true, opacity: 0.14, depthWrite: false });
 
     const matCasaLadoS = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.casa });
-    const matCasaLadoG = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.casa, transparent: true, opacity: 0.17, depthWrite: false });
     const matCasaSolido = [matCasaLadoS, matCasaLadoS, matTopoLisoS, matTopoLisoS, matCasaLadoS, matCasaLadoS];
-    const matCasaGhost = [matCasaLadoG, matCasaLadoG, matTopoLisoG, matTopoLisoG, matCasaLadoG, matCasaLadoG];
 
     const matTelhadoSolido = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.telhado });
-    const matTelhadoGhost = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.telhado, transparent: true, opacity: 0.17, depthWrite: false });
 
     const matComLadoS = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.comercio });
-    const matComLadoG = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.comercio, transparent: true, opacity: 0.17, depthWrite: false });
     const matComercioSolido = [matComLadoS, matComLadoS, matTopoLisoS, matTopoLisoS, matComLadoS, matComLadoS];
-    const matComercioGhost = [matComLadoG, matComLadoG, matTopoLisoG, matTopoLisoG, matComLadoG, matComLadoG];
     const matToldoSolido = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.toldo });
-    const matToldoGhost = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.toldo, transparent: true, opacity: 0.18, depthWrite: false });
     const matTesteiraSolido = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    const matTesteiraGhost = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false });
     const matJardimSolido = new THREE.MeshLambertMaterial({ color: 0xffffff });
     const matCalcadaSolido = new THREE.MeshLambertMaterial({ color: 0xdbe6f0 });
+    const matTroncoSolido = new THREE.MeshLambertMaterial({ color: 0x7a5738 });
+    const matCopaSolido = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const matPosteHasteSolido = new THREE.MeshLambertMaterial({ color: 0x64748b });
+    const matPosteLampSolido = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
 
     const materiaisCompartilhados = [
-      matPredioLadoS, matPredioLadoG, matTopoLisoS, matTopoLisoG,
-      matLajeSolido, matLajeGhost, matCoberturaSolido, matCoberturaGhost,
-      matCasaLadoS, matCasaLadoG, matTelhadoSolido, matTelhadoGhost,
-      matComLadoS, matComLadoG, matToldoSolido, matToldoGhost,
-      matTesteiraSolido, matTesteiraGhost,
-      matJardimSolido, matCalcadaSolido
+      matPredioLadoS, matTopoLisoS,
+      matLajeSolido, matCoberturaSolido,
+      matCasaLadoS, matTelhadoSolido,
+      matComLadoS, matToldoSolido,
+      matTesteiraSolido, matJardimSolido, matCalcadaSolido,
+      matTroncoSolido, matCopaSolido, matPosteHasteSolido, matPosteLampSolido
     ];
 
     const carroGrupo = construirCarro3D(THREE);
@@ -1055,7 +1065,7 @@
         const ch = g.children[0];
         g.remove(ch);
         ch.traverse(obj => {
-          if (obj.geometry && (!preservarCompartilhados || (obj.geometry !== geoCaixaUnit && obj.geometry !== geoTelhadoUnit && obj.geometry !== geoToldoUnit))) {
+          if (obj.geometry && (!preservarCompartilhados || !geometriasCompartilhadas.includes(obj.geometry))) {
             obj.geometry.dispose();
           }
           if (obj.material) {
@@ -1083,17 +1093,26 @@
       limparGrupo(grupoFaixaGuia, false);
       if (!Array.isArray(coords) || coords.length < 2) return;
 
-      const coordsSub = G.subdividirRotaMetros ? G.subdividirRotaMetros(coords, 10) : coords;
-      const pts = [];
+      const coordsSub = G.subdividirRotaMetros ? G.subdividirRotaMetros(coords, 12) : coords;
+      const ptsBrutos = [];
+      let distAcumRota = 0;
       for (const c of coordsSub) {
         if (!Array.isArray(c) || c.length < 2) continue;
         const loc = lngLatParaLocalMetros(c[0], c[1]);
-        if (pts.length) {
-          const prev = pts[pts.length - 1];
-          if (Math.hypot(loc.x - prev.x, loc.z - prev.z) < 0.75) continue;
+        if (ptsBrutos.length) {
+          const prev = ptsBrutos[ptsBrutos.length - 1];
+          const segL = Math.hypot(loc.x - prev.x, loc.z - prev.z);
+          if (segL < 0.85) continue;
+          distAcumRota += segL;
         }
-        pts.push(loc);
+        ptsBrutos.push(loc);
+        // Mantém a fita 3D leve nos próximos ~1950m (além disso a camada vetorial do MapLibre assume com suavidade)
+        if (distAcumRota > 1950) break;
       }
+      if (ptsBrutos.length < 2) return;
+
+      // Suaviza vértices em curvas fechadas (arcos de ~7.2m) para largura 100% uniforme sem estrangular nem dobrar a pista!
+      const pts = G.suavizarCurvasRotaLocal ? G.suavizarCurvasRotaLocal(ptsBrutos, 7.2) : ptsBrutos;
       if (pts.length < 2) return;
 
       const criarFaixa = (pontosLista, meiaLargura, yAlt, corHex, opacidade, ordemRender, ignorarProfundidade) => {
@@ -1127,8 +1146,8 @@
             nx = -dz;
             nz = dx;
             if (has1 && has2) {
-              const cosHalf = Math.max(0.58, ux1 * dx + uz1 * dz);
-              miter = Math.min(1.58, 1 / cosHalf);
+              const cosHalf = Math.max(0.72, ux1 * dx + uz1 * dz);
+              miter = Math.min(1.36, 1 / cosHalf);
             }
           } else if (has2) {
             nx = -uz2;
@@ -1166,7 +1185,8 @@
         return mesh;
       };
 
-      // Estende o leito asfaltado 55m ATRÁS e inicia a faixa azul 1.2m sob o carro para sair limpa do para-choque dianteiro sem vazar atrás do carro
+      // Estende o leito asfaltado 140m ATRÁS do carro (cobre até a borda inferior em qualquer celular/tablet alto sem nunca mostrar ponta magra!)
+      // e inicia a faixa azul 1.2m sob o carro para sair limpa do para-choque dianteiro
       const ptsAsfalto = pts.slice();
       const ptsRota = pts.slice();
       const d0x = pts[1].x - pts[0].x;
@@ -1176,21 +1196,24 @@
         const ux = d0x / d0L;
         const uz = d0z / d0L;
         ptsAsfalto.unshift(
-          { x: pts[0].x - ux * 55, z: pts[0].z - uz * 55 },
-          { x: pts[0].x - ux * 24, z: pts[0].z - uz * 24 }
+          { x: pts[0].x - ux * 140, z: pts[0].z - uz * 140 },
+          { x: pts[0].x - ux * 104, z: pts[0].z - uz * 104 },
+          { x: pts[0].x - ux * 70, z: pts[0].z - uz * 70 },
+          { x: pts[0].x - ux * 38, z: pts[0].z - uz * 38 },
+          { x: pts[0].x - ux * 16, z: pts[0].z - uz * 16 }
         );
         ptsRota.unshift({ x: pts[0].x - ux * 1.2, z: pts[0].z - uz * 1.2 });
       }
 
-      // Camada 0 (opaca, renderOrder 1..3): calçada + guias brancas + leito asfaltado escuro contínuo da base da tela até o horizonte
+      // Camada 0 (opaca, renderOrder 1..3): calçada + guias brancas + leito asfaltado escuro contínuo e uniforme de ponta a ponta
       grupoRota3D.add(criarFaixa(ptsAsfalto, 6.20, 0.01, 0xcad7e4, 1.0, 1, false));
       grupoRota3D.add(criarFaixa(ptsAsfalto, 5.45, 0.03, 0xf1f5f9, 1.0, 2, false));
-      grupoRota3D.add(criarFaixa(ptsAsfalto, 4.95, 0.05, 0x455a75, 1.0, 3, false));
+      grupoRota3D.add(criarFaixa(ptsAsfalto, 5.00, 0.05, 0x455a75, 1.0, 3, false));
 
       // Camada 1-3 (y=0.20..0.26, acima de asfalto e calçadas): faixa AZUL elétrica larga, contínua e luminosa saindo da frente do carro até o horizonte
-      grupoRota3D.add(criarFaixa(ptsRota, 2.10, 0.20, 0x082e9c, 0.99, 5, false));
-      grupoRota3D.add(criarFaixa(ptsRota, 1.68, 0.23, 0x1474ff, 1.0, 6, false));
-      grupoRota3D.add(criarFaixa(ptsRota, 0.64, 0.26, 0x7ee6ff, 0.96, 7, false));
+      grupoRota3D.add(criarFaixa(ptsRota, 2.12, 0.20, 0x082e9c, 0.99, 5, false));
+      grupoRota3D.add(criarFaixa(ptsRota, 1.70, 0.23, 0x1474ff, 1.0, 6, false));
+      grupoRota3D.add(criarFaixa(ptsRota, 0.66, 0.26, 0x7ee6ff, 0.96, 7, false));
 
       // Guia translúcida de continuidade nos próximos 95m: mantém a curva próxima visível mesmo atrás de prédio de esquina sem riscar prédios distantes
       const ptsGuia = [ptsRota[0]];
@@ -1326,24 +1349,20 @@
 
       const dummy = new THREE.Object3D();
       const cor = new THREE.Color();
-      const criarParInst = (geo, matS, matG, count) => {
+      const criarInst = (geo, matS, count) => {
         const s = new THREE.InstancedMesh(geo, matS, count);
-        const g = new THREE.InstancedMesh(geo, matG, count);
         s.frustumCulled = false;
-        g.frustumCulled = false;
-        grupoArquitetura.add(s, g);
-        return { s, g };
+        grupoArquitetura.add(s);
+        return s;
       };
 
-      const registros = []; // [{ x, z, raio, oculto, camadas: [{ s, g, idx, mat }] }]
+      const registros = []; // [{ x, z, raio, oculto, camadas: [{ s, idx, mat }] }]
 
       // 1) CASAS: base de gramado verde vivo + paredes quentes coloridas com janelas + telhado inclinado de duas águas (terracota/telha/ardósia)
       if (casas.length) {
-        const instJardim = new THREE.InstancedMesh(geoCaixaUnit, matJardimSolido, casas.length);
-        instJardim.frustumCulled = false;
-        grupoArquitetura.add(instJardim);
-        const parCorpo = criarParInst(geoCaixaUnit, matCasaSolido, matCasaGhost, casas.length);
-        const parTelhado = criarParInst(geoTelhadoUnit, matTelhadoSolido, matTelhadoGhost, casas.length);
+        const instJardim = criarInst(geoCaixaUnit, matJardimSolido, casas.length);
+        const instCorpo = criarInst(geoCaixaUnit, matCasaSolido, casas.length);
+        const instTelhado = criarInst(geoTelhadoUnit, matTelhadoSolido, casas.length);
         const tonsParede = [0xffe4b5, 0xffcfb8, 0xc7ebd4, 0xcbe4ff, 0xffea9f, 0xf7d0e4];
         const tonsTelhado = [0xd94626, 0xc2410c, 0x2563eb, 0x15803d, 0xb91c1c, 0x7c3aed];
         const tonsJardim = [0x6fd97f, 0x5fce70, 0x7be08a];
@@ -1357,7 +1376,7 @@
 
           dummy.position.set(loc.x, 0.02, loc.z);
           dummy.rotation.set(0, rotY, 0);
-          dummy.scale.set(it.largura * 1.36, 0.16, it.profundidade * 1.36);
+          dummy.scale.set(it.largura * 1.18, 0.16, it.profundidade * 1.18);
           dummy.updateMatrix();
           const mJardim = dummy.matrix.clone();
           instJardim.setMatrixAt(i, mJardim);
@@ -1369,23 +1388,19 @@
           dummy.scale.set(it.largura, altCorpo, it.profundidade);
           dummy.updateMatrix();
           const mCorpo = dummy.matrix.clone();
-          parCorpo.s.setMatrixAt(i, mCorpo);
-          parCorpo.g.setMatrixAt(i, matZero);
+          instCorpo.setMatrixAt(i, mCorpo);
 
           dummy.position.set(loc.x, altCorpo + 0.16, loc.z);
           dummy.rotation.set(0, rotY, 0);
           dummy.scale.set(it.largura, altTelh, it.profundidade);
           dummy.updateMatrix();
           const mTelh = dummy.matrix.clone();
-          parTelhado.s.setMatrixAt(i, mTelh);
-          parTelhado.g.setMatrixAt(i, matZero);
+          instTelhado.setMatrixAt(i, mTelh);
 
           cor.setHex(tonsParede[it.semente % tonsParede.length]);
-          parCorpo.s.setColorAt(i, cor);
-          parCorpo.g.setColorAt(i, cor);
+          instCorpo.setColorAt(i, cor);
           cor.setHex(tonsTelhado[(it.semente >> 2) % tonsTelhado.length]);
-          parTelhado.s.setColorAt(i, cor);
-          parTelhado.g.setColorAt(i, cor);
+          instTelhado.setColorAt(i, cor);
 
           registros.push({
             x: loc.x,
@@ -1393,30 +1408,24 @@
             raio: Math.max(it.largura, it.profundidade) * 0.55,
             oculto: false,
             camadas: [
-              { s: instJardim, g: null, idx: i, mat: mJardim },
-              { s: parCorpo.s, g: parCorpo.g, idx: i, mat: mCorpo },
-              { s: parTelhado.s, g: parTelhado.g, idx: i, mat: mTelh }
+              { s: instJardim, idx: i, mat: mJardim },
+              { s: instCorpo, idx: i, mat: mCorpo },
+              { s: instTelhado, idx: i, mat: mTelh }
             ]
           });
         }
-        instJardim.instanceMatrix.needsUpdate = true;
-        if (instJardim.instanceColor) instJardim.instanceColor.needsUpdate = true;
-        for (const p of [parCorpo, parTelhado]) {
-          p.s.instanceMatrix.needsUpdate = true;
-          p.g.instanceMatrix.needsUpdate = true;
-          if (p.s.instanceColor) p.s.instanceColor.needsUpdate = true;
-          if (p.g.instanceColor) p.g.instanceColor.needsUpdate = true;
+        for (const m of [instJardim, instCorpo, instTelhado]) {
+          m.instanceMatrix.needsUpdate = true;
+          if (m.instanceColor) m.instanceColor.needsUpdate = true;
         }
       }
 
       // 2) PRÉDIOS: calçada limpa + torres coloridas vivas com janelas + platibanda + cobertura (zero cinza/bege lavado!)
       if (predios.length) {
-        const instCalcP = new THREE.InstancedMesh(geoCaixaUnit, matCalcadaSolido, predios.length);
-        instCalcP.frustumCulled = false;
-        grupoArquitetura.add(instCalcP);
-        const parTorre = criarParInst(geoCaixaUnit, matPredioSolido, matPredioGhost, predios.length);
-        const parLaje = criarParInst(geoCaixaUnit, matLajeSolido, matLajeGhost, predios.length);
-        const parCob = criarParInst(geoCaixaUnit, matCoberturaSolido, matCoberturaGhost, predios.length);
+        const instCalcP = criarInst(geoCaixaUnit, matCalcadaSolido, predios.length);
+        const instTorre = criarInst(geoCaixaUnit, matPredioSolido, predios.length);
+        const instLaje = criarInst(geoCaixaUnit, matLajeSolido, predios.length);
+        const instCob = criarInst(geoCaixaUnit, matCoberturaSolido, predios.length);
         const tonsTorre = [0x82b8ee, 0xf7c986, 0x86d6a9, 0xf5a98f, 0xa8baf0, 0xf0cf76, 0x86cedf, 0xefa8c0];
 
         for (let i = 0; i < predios.length; i++) {
@@ -1426,7 +1435,7 @@
 
           dummy.position.set(loc.x, 0.02, loc.z);
           dummy.rotation.set(0, rotY, 0);
-          dummy.scale.set(it.largura * 1.22, 0.16, it.profundidade * 1.22);
+          dummy.scale.set(it.largura * 1.12, 0.16, it.profundidade * 1.12);
           dummy.updateMatrix();
           const mCalcP = dummy.matrix.clone();
           instCalcP.setMatrixAt(i, mCalcP);
@@ -1436,16 +1445,14 @@
           dummy.scale.set(it.largura, it.altura, it.profundidade);
           dummy.updateMatrix();
           const mTorre = dummy.matrix.clone();
-          parTorre.s.setMatrixAt(i, mTorre);
-          parTorre.g.setMatrixAt(i, matZero);
+          instTorre.setMatrixAt(i, mTorre);
 
           dummy.position.set(loc.x, it.altura, loc.z);
           dummy.rotation.set(0, rotY, 0);
           dummy.scale.set(it.largura * 1.03, 0.55, it.profundidade * 1.03);
           dummy.updateMatrix();
           const mLaje = dummy.matrix.clone();
-          parLaje.s.setMatrixAt(i, mLaje);
-          parLaje.g.setMatrixAt(i, matZero);
+          instLaje.setMatrixAt(i, mLaje);
 
           const altCob = it.altura >= 12 ? 2.4 : 1.3;
           dummy.position.set(loc.x, it.altura + 0.55, loc.z);
@@ -1453,12 +1460,10 @@
           dummy.scale.set(it.largura * 0.42, altCob, it.profundidade * 0.38);
           dummy.updateMatrix();
           const mCob = dummy.matrix.clone();
-          parCob.s.setMatrixAt(i, mCob);
-          parCob.g.setMatrixAt(i, matZero);
+          instCob.setMatrixAt(i, mCob);
 
           cor.setHex(tonsTorre[it.semente % tonsTorre.length]);
-          parTorre.s.setColorAt(i, cor);
-          parTorre.g.setColorAt(i, cor);
+          instTorre.setColorAt(i, cor);
 
           registros.push({
             x: loc.x,
@@ -1466,30 +1471,25 @@
             raio: Math.max(it.largura, it.profundidade) * 0.55,
             oculto: false,
             camadas: [
-              { s: instCalcP, g: null, idx: i, mat: mCalcP },
-              { s: parTorre.s, g: parTorre.g, idx: i, mat: mTorre },
-              { s: parLaje.s, g: parLaje.g, idx: i, mat: mLaje },
-              { s: parCob.s, g: parCob.g, idx: i, mat: mCob }
+              { s: instCalcP, idx: i, mat: mCalcP },
+              { s: instTorre, idx: i, mat: mTorre },
+              { s: instLaje, idx: i, mat: mLaje },
+              { s: instCob, idx: i, mat: mCob }
             ]
           });
         }
-        instCalcP.instanceMatrix.needsUpdate = true;
-        for (const p of [parTorre, parLaje, parCob]) {
-          p.s.instanceMatrix.needsUpdate = true;
-          p.g.instanceMatrix.needsUpdate = true;
-          if (p.s.instanceColor) p.s.instanceColor.needsUpdate = true;
-          if (p.g.instanceColor) p.g.instanceColor.needsUpdate = true;
+        for (const m of [instCalcP, instTorre, instLaje, instCob]) {
+          m.instanceMatrix.needsUpdate = true;
+          if (m.instanceColor) m.instanceColor.needsUpdate = true;
         }
       }
 
       // 3) ESTABELECIMENTOS / COMÉRCIO: calçada limpa + fachada com vitrine iluminada + toldo listrado colorido + letreiro no topo
       if (comercios.length) {
-        const instCalcC = new THREE.InstancedMesh(geoCaixaUnit, matCalcadaSolido, comercios.length);
-        instCalcC.frustumCulled = false;
-        grupoArquitetura.add(instCalcC);
-        const parCom = criarParInst(geoCaixaUnit, matComercioSolido, matComercioGhost, comercios.length);
-        const parToldo = criarParInst(geoToldoUnit, matToldoSolido, matToldoGhost, comercios.length);
-        const parTesteira = criarParInst(geoCaixaUnit, matTesteiraSolido, matTesteiraGhost, comercios.length);
+        const instCalcC = criarInst(geoCaixaUnit, matCalcadaSolido, comercios.length);
+        const instCom = criarInst(geoCaixaUnit, matComercioSolido, comercios.length);
+        const instToldo = criarInst(geoToldoUnit, matToldoSolido, comercios.length);
+        const instTesteira = criarInst(geoCaixaUnit, matTesteiraSolido, comercios.length);
         const tonsCom = [0xfff4de, 0xe8f3ff, 0xffe8dc, 0xe4faec];
         const tonsToldo = [0xe11d48, 0x2563eb, 0x16a34a, 0xea580c, 0x0d9488, 0x9333ea];
 
@@ -1502,7 +1502,7 @@
 
           dummy.position.set(loc.x, 0.02, loc.z);
           dummy.rotation.set(0, rotY, 0);
-          dummy.scale.set(it.largura * 1.24, 0.16, it.profundidade * 1.24);
+          dummy.scale.set(it.largura * 1.14, 0.16, it.profundidade * 1.14);
           dummy.updateMatrix();
           const mCalcC = dummy.matrix.clone();
           instCalcC.setMatrixAt(i, mCalcC);
@@ -1512,18 +1512,16 @@
           dummy.scale.set(it.largura, it.altura, it.profundidade);
           dummy.updateMatrix();
           const mCom = dummy.matrix.clone();
-          parCom.s.setMatrixAt(i, mCom);
-          parCom.g.setMatrixAt(i, matZero);
+          instCom.setMatrixAt(i, mCom);
 
           // Toldo listrado saliente na frente da loja voltado para a rua (bem visível e legível!)
-          const offZ = it.profundidade * 0.5 + 0.88;
+          const offZ = it.profundidade * 0.5 + 0.84;
           dummy.position.set(loc.x + sinR * offZ, Math.min(3.5, it.altura * 0.58), loc.z + cosR * offZ);
           dummy.rotation.set(0, rotY, 0);
-          dummy.scale.set(it.largura * 0.98, 1.0, 1.0);
+          dummy.scale.set(it.largura * 0.96, 1.0, 1.0);
           dummy.updateMatrix();
           const mToldo = dummy.matrix.clone();
-          parToldo.s.setMatrixAt(i, mToldo);
-          parToldo.g.setMatrixAt(i, matZero);
+          instToldo.setMatrixAt(i, mToldo);
 
           // Faixa/testeira colorida reconhecível no topo da fachada
           dummy.position.set(loc.x, it.altura, loc.z);
@@ -1531,17 +1529,13 @@
           dummy.scale.set(it.largura * 1.03, 0.72, it.profundidade * 1.03);
           dummy.updateMatrix();
           const mTest = dummy.matrix.clone();
-          parTesteira.s.setMatrixAt(i, mTest);
-          parTesteira.g.setMatrixAt(i, matZero);
+          instTesteira.setMatrixAt(i, mTest);
 
           cor.setHex(tonsCom[it.semente % tonsCom.length]);
-          parCom.s.setColorAt(i, cor);
-          parCom.g.setColorAt(i, cor);
+          instCom.setColorAt(i, cor);
           cor.setHex(tonsToldo[(it.semente >> 1) % tonsToldo.length]);
-          parToldo.s.setColorAt(i, cor);
-          parToldo.g.setColorAt(i, cor);
-          parTesteira.s.setColorAt(i, cor);
-          parTesteira.g.setColorAt(i, cor);
+          instToldo.setColorAt(i, cor);
+          instTesteira.setColorAt(i, cor);
 
           registros.push({
             x: loc.x,
@@ -1549,19 +1543,16 @@
             raio: Math.max(it.largura, it.profundidade) * 0.55,
             oculto: false,
             camadas: [
-              { s: instCalcC, g: null, idx: i, mat: mCalcC },
-              { s: parCom.s, g: parCom.g, idx: i, mat: mCom },
-              { s: parToldo.s, g: parToldo.g, idx: i, mat: mToldo },
-              { s: parTesteira.s, g: parTesteira.g, idx: i, mat: mTest }
+              { s: instCalcC, idx: i, mat: mCalcC },
+              { s: instCom, idx: i, mat: mCom },
+              { s: instToldo, idx: i, mat: mToldo },
+              { s: instTesteira, idx: i, mat: mTest }
             ]
           });
         }
-        instCalcC.instanceMatrix.needsUpdate = true;
-        for (const p of [parCom, parToldo, parTesteira]) {
-          p.s.instanceMatrix.needsUpdate = true;
-          p.g.instanceMatrix.needsUpdate = true;
-          if (p.s.instanceColor) p.s.instanceColor.needsUpdate = true;
-          if (p.g.instanceColor) p.g.instanceColor.needsUpdate = true;
+        for (const m of [instCalcC, instCom, instToldo, instTesteira]) {
+          m.instanceMatrix.needsUpdate = true;
+          if (m.instanceColor) m.instanceColor.needsUpdate = true;
         }
       }
 
@@ -1608,10 +1599,6 @@
             for (const cam of reg.camadas) {
               cam.s.setMatrixAt(cam.idx, bloquear ? matZero : cam.mat);
               sujos.add(cam.s);
-              if (cam.g) {
-                cam.g.setMatrixAt(cam.idx, matZero);
-                sujos.add(cam.g);
-              }
             }
           }
         }
@@ -1659,27 +1646,16 @@
       map.triggerRepaint();
     }
 
-    // Árvores 3D em InstancedMesh (3 draw calls no total) com copas verdes vibrantes em parques/árvores reais do OSM e calçadas
+    // Árvores 3D em InstancedMesh (3 draw calls no total, geometrias e materiais reutilizados sem realocar na GPU)
     function atualizarArvores3D(pontos) {
       ultimosDados.arvores = Array.isArray(pontos) ? pontos : null;
-      limparGrupo(grupoArvores, false);
+      limparGrupo(grupoArvores, true);
       if (!Array.isArray(pontos) || !pontos.length) return;
       const count = Math.min(pontos.length, 96);
 
-      const troncoGeo = new THREE.CylinderGeometry(0.22, 0.34, 2.5, 6);
-      troncoGeo.translate(0, 1.25, 0);
-      const troncoMat = new THREE.MeshLambertMaterial({ color: 0x7a5738 });
-      const instTroncos = new THREE.InstancedMesh(troncoGeo, troncoMat, count);
-
-      const copaGeo = new THREE.IcosahedronGeometry(1.9, 1);
-      copaGeo.scale(1.0, 1.15, 1.0);
-      copaGeo.translate(0, 4.0, 0);
-      const copaMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-      const instCopas = new THREE.InstancedMesh(copaGeo, copaMat, count);
-
-      const copaTopoGeo = new THREE.IcosahedronGeometry(1.28, 1);
-      copaTopoGeo.translate(0.22, 5.25, -0.14);
-      const instCopasTopo = new THREE.InstancedMesh(copaTopoGeo, copaMat, count);
+      const instTroncos = new THREE.InstancedMesh(geoTroncoUnit, matTroncoSolido, count);
+      const instCopas = new THREE.InstancedMesh(geoCopaUnit, matCopaSolido, count);
+      const instCopasTopo = new THREE.InstancedMesh(geoCopaTopoUnit, matCopaSolido, count);
 
       const tons = [0x3eb452, 0x4ec45d, 0x35a147, 0x5fd168, 0x45b04f];
       const dummy = new THREE.Object3D();
@@ -1715,22 +1691,15 @@
       map.triggerRepaint();
     }
 
-    // Postes de iluminação 3D leves em InstancedMesh (2 draw calls no total) ao longo da calçada da rota
+    // Postes de iluminação 3D leves em InstancedMesh (2 draw calls no total, geometrias e materiais reutilizados)
     function atualizarPostes3D(pontos) {
       ultimosDados.postes = Array.isArray(pontos) ? pontos : null;
-      limparGrupo(grupoPostes, false);
+      limparGrupo(grupoPostes, true);
       if (!Array.isArray(pontos) || !pontos.length) return;
       const count = Math.min(pontos.length, 36);
 
-      const hasteGeo = new THREE.CylinderGeometry(0.09, 0.13, 6.2, 6);
-      hasteGeo.translate(0, 3.1, 0);
-      const matHaste = new THREE.MeshLambertMaterial({ color: 0x64748b });
-      const instHastes = new THREE.InstancedMesh(hasteGeo, matHaste, count);
-
-      const lampGeo = new THREE.BoxGeometry(0.52, 0.18, 1.15);
-      lampGeo.translate(0, 6.18, 0.52);
-      const matLamp = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
-      const instLamps = new THREE.InstancedMesh(lampGeo, matLamp, count);
+      const instHastes = new THREE.InstancedMesh(geoPosteHasteUnit, matPosteHasteSolido, count);
+      const instLamps = new THREE.InstancedMesh(geoPosteLampUnit, matPosteLampSolido, count);
 
       const dummy = new THREE.Object3D();
       for (let i = 0; i < count; i++) {
@@ -1889,11 +1858,9 @@
         limparGrupo(grupoFaixaGuia, false);
         limparGrupo(grupoArquitetura, true);
         limparGrupo(grupoSemaforos, false);
-        limparGrupo(grupoArvores, false);
-        limparGrupo(grupoPostes, false);
-        geoCaixaUnit.dispose();
-        geoTelhadoUnit.dispose();
-        geoToldoUnit.dispose();
+        limparGrupo(grupoArvores, true);
+        limparGrupo(grupoPostes, true);
+        geometriasCompartilhadas.forEach(g => g.dispose());
         materiaisCompartilhados.forEach(m => m.dispose());
         Object.values(texturasArq).forEach(t => t.dispose());
         carroGrupo.traverse(obj => {
@@ -1962,6 +1929,7 @@
     estado.arvoresCorredor = [];
     estado.corredorCentroPos = null;
     estado.filtroDistanciaPrediosPos = null;
+    estado.ultimaAssinaturaCena = '';
     try { if (estado.mapGL) { estado.mapGL.remove(); estado.mapGL = null; } } catch (e) { estado.mapGL = null; }
     try {
       if (estado.mapLeaf) {
@@ -2035,11 +2003,14 @@
       const corPrediosExpressao = [
         'interpolate', ['linear'],
         alturaPrediosExpressao,
-        4.5, '#f4c98c',
-        12, '#9bc4eb',
-        26, '#9cd6b5',
-        55, '#88b2e2',
-        100, '#709fd6'
+        4.5, '#f5be6b',
+        8, '#f29579',
+        12, '#68c992',
+        17, '#6baee8',
+        25, '#f0c659',
+        36, '#e888a8',
+        52, '#8da4eb',
+        80, '#64bfd6'
       ];
       const basePrediosExpressao = ['to-number', ['get', 'render_min_height'], 0];
       estado.corPrediosExpr = corPrediosExpressao;
@@ -2153,7 +2124,7 @@
         } catch (e) {}
       }
 
-      // 5) Ruas com asfalto contrastado, guias brancas nítidas e faixas tracejadas brancas (padrão das referências)
+      // 5) Ruas com largura uniforme ("gorda") proporcional em metros até zoom 21, asfalto escuro coeso com o 3D e guias/faixas brancas contínuas
       try {
         if (fonteVetorial) {
           const camadaTransporte = layers.find(l => l['source-layer'] === 'transportation');
@@ -2171,8 +2142,8 @@
               filter: ['in', 'class', 'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor'],
               layout: { 'line-join': 'round', 'line-cap': 'round' },
               paint: {
-                'line-color': '#ffffff',
-                'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 14.0, 5.5, 16.5, 17, 18.5, 38],
+                'line-color': '#f1f5f9',
+                'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14.0, 6.5, 16.0, 16, 18.0, 50, 19.5, 136, 21.0, 360],
                 'line-opacity': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.4, 0.96]
               }
             }, camadaAntesPredios || undefined);
@@ -2188,13 +2159,13 @@
               paint: {
                 'line-color': [
                   'match', ['get', 'class'],
-                  'motorway', '#475b75',
-                  'trunk', '#516682',
-                  'primary', '#5c728f',
-                  'secondary', '#6b819e',
-                  '#788ea9'
+                  'motorway', '#435771',
+                  'trunk', '#455a75',
+                  'primary', '#455a75',
+                  'secondary', '#4c627e',
+                  '#526985'
                 ],
-                'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 14.0, 4.5, 16.5, 14.5, 18.5, 33],
+                'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14.0, 5.5, 16.0, 14, 18.0, 44, 19.5, 120, 21.0, 320],
                 'line-opacity': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.4, 0.99]
               }
             }, camadaAntesPredios || undefined);
@@ -2208,8 +2179,8 @@
               filter: filtroLocais,
               layout: { 'line-join': 'round', 'line-cap': 'round' },
               paint: {
-                'line-color': '#859ab3',
-                'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 14.2, 3.8, 16.8, 11.5, 18.5, 23],
+                'line-color': '#566d8a',
+                'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14.2, 4.2, 16.5, 12, 18.0, 32, 19.5, 86, 21.0, 225],
                 'line-opacity': ['interpolate', ['linear'], ['zoom'], 13.8, 0, 14.8, 0.96]
               }
             }, camadaAntesPredios || undefined);
@@ -2223,10 +2194,10 @@
               filter: filtroArteriais,
               layout: { 'line-join': 'round', 'line-cap': 'butt' },
               paint: {
-                'line-color': '#ffffff',
-                'line-width': ['interpolate', ['linear'], ['zoom'], 14.5, 1.1, 17, 2.2, 18.5, 3.4],
+                'line-color': '#f1f5f9',
+                'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14.5, 1.1, 17.0, 2.2, 19.0, 4.8, 21.0, 12],
                 'line-dasharray': [2.2, 2.6],
-                'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.2, 0, 15.0, 0.96]
+                'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.2, 0, 15.0, 0.94]
               }
             }, camadaAntesPredios || undefined);
 
@@ -2240,7 +2211,7 @@
               layout: { 'line-join': 'round', 'line-cap': 'butt' },
               paint: {
                 'line-color': '#f1f5f9',
-                'line-width': ['interpolate', ['linear'], ['zoom'], 16.2, 1.0, 18.5, 2.2],
+                'line-width': ['interpolate', ['exponential', 2], ['zoom'], 16.2, 1.0, 18.5, 2.6, 20.5, 6.2],
                 'line-dasharray': [2.0, 3.0],
                 'line-opacity': ['interpolate', ['linear'], ['zoom'], 16.2, 0, 17.0, 0.78]
               }
@@ -2268,7 +2239,7 @@
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
         'line-color': '#082f8a',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 13, 8, 16, 12, 18.5, 16, 20.5, 18],
+        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 8, 16, 13, 18.5, 24, 20.5, 42],
         'line-opacity': 0.94
       }
     }, camadaAntes);
@@ -2279,7 +2250,7 @@
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
         'line-color': '#1a6bff',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 13, 5.5, 16, 9, 18.5, 12, 20.5, 13],
+        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 5.5, 16, 9.5, 18.5, 18, 20.5, 32],
         'line-opacity': 0.98
       }
     }, camadaAntes);
@@ -2290,51 +2261,84 @@
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
         'line-color': '#80dbff',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 13, 2, 16, 3.2, 18.5, 4.2, 20.5, 4.8],
+        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 2, 16, 3.5, 18.5, 6.5, 20.5, 11],
         'line-opacity': 0.92
       }
     }, camadaAntes);
   }
 
-  // Separação limpa entre a cidade 3D arquitetônica detalhada ao redor do carro (raio ~245m no Three.js)
-  // e o skyline distante no MapLibre (>245m): zero sobreposição de blocos cinza perto do carro e zero paredes na lente!
+  // Separação limpa entre a cidade 3D arquitetônica detalhada (raio ~505m no Three.js)
+  // e o skyline colorido distante no MapLibre (>410m): elimina o deserto verde vazio no meio e blocos cinza sem cor!
   function atualizarFiltroSkylineDistante(pos, forcar) {
     if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.camadasPrediosGL.length || !pos) return;
     if (estado.edificacoes3D.length < 6) return;
-    if (!forcar && estado.filtroDistanciaPrediosPos && G.haversineMetros(estado.filtroDistanciaPrediosPos, pos) < 65) return;
+    if (!forcar && estado.filtroDistanciaPrediosPos && G.haversineMetros(estado.filtroDistanciaPrediosPos, pos) < 85) return;
 
     const map = estado.mapGL;
     const ponto = { type: 'Point', coordinates: [Number(pos.lon), Number(pos.lat)] };
     for (const par of estado.camadasPrediosGL) {
       try {
         if (map.getLayer(par.mainId)) {
-          map.setFilter(par.mainId, ['all', par.baseFilter, ['>=', ['distance', ponto], 245]]);
+          map.setFilter(par.mainId, ['all', par.baseFilter, ['>=', ['distance', ponto], 410]]);
         }
       } catch (e) {}
     }
     estado.filtroDistanciaPrediosPos = { lat: Number(pos.lat), lon: Number(pos.lon) };
   }
 
-  // Coleta vias reais carregadas nos tiles vetoriais perto do carro para impedir que qualquer cenário 3D encoste em ruas transversais
+  // Coleta TODOS os trechos de vias reais (incluindo avenidas longas cujo primeiro vértice está longe!) nos tiles vetoriais em até 680m do carro
   function coletarViasTransversaisProximas(pos) {
     if (!estado.mapGL || !estado.fonteVetorialGL || !pos) return [];
     const vias = [];
+    const cosLat = Math.cos((Number(pos.lat) * Math.PI) / 180);
+    const kLon = 111320 * cosLat;
+    const kLat = 111320;
+    const raioMax = 680;
+    const meiaLargPorClasse = cls => {
+      if (cls === 'motorway' || cls === 'trunk' || cls === 'primary') return 9.6;
+      if (cls === 'secondary' || cls === 'tertiary') return 8.2;
+      if (cls === 'service') return 4.8;
+      return 6.6;
+    };
+
     try {
       const feats = estado.mapGL.querySourceFeatures(estado.fonteVetorialGL, { sourceLayer: 'transportation' });
       if (!Array.isArray(feats) || !feats.length) return vias;
       for (const f of feats) {
         const cls = f && f.properties && f.properties.class;
-        if (cls === 'path' || cls === 'footway' || cls === 'track') continue;
+        if (cls === 'path' || cls === 'footway' || cls === 'track' || cls === 'rail' || cls === 'transit') continue;
         const g = f && f.geometry;
         if (!g) continue;
+        const halfW = meiaLargPorClasse(cls);
         const linhas = g.type === 'LineString' ? [g.coordinates] : (g.type === 'MultiLineString' ? g.coordinates : []);
         for (const l of linhas) {
           if (!Array.isArray(l) || l.length < 2) continue;
-          const p0 = l[0];
-          if (!Array.isArray(p0) || p0.length < 2) continue;
-          if (G.haversineMetros(pos, { lat: p0[1], lon: p0[0] }) > 360) continue;
-          vias.push(l);
-          if (vias.length >= 42) return vias;
+          let trechoAtual = [];
+          for (let i = 0; i < l.length - 1; i++) {
+            const a = l[i], b = l[i + 1];
+            if (!Array.isArray(a) || !Array.isArray(b)) continue;
+            const ax = (a[0] - pos.lon) * kLon;
+            const az = (a[1] - pos.lat) * kLat;
+            const bx = (b[0] - pos.lon) * kLon;
+            const bz = (b[1] - pos.lat) * kLat;
+            const perto = Math.max(Math.abs(ax), Math.abs(az)) <= raioMax
+              || Math.max(Math.abs(bx), Math.abs(bz)) <= raioMax
+              || (Math.min(ax, bx) <= raioMax && Math.max(ax, bx) >= -raioMax && Math.min(az, bz) <= raioMax && Math.max(az, bz) >= -raioMax);
+            if (perto) {
+              if (!trechoAtual.length) trechoAtual.push(a);
+              trechoAtual.push(b);
+            } else if (trechoAtual.length >= 2) {
+              vias.push({ coords: trechoAtual, halfW });
+              trechoAtual = [];
+              if (vias.length >= 220) return vias;
+            } else {
+              trechoAtual = [];
+            }
+          }
+          if (trechoAtual.length >= 2) {
+            vias.push({ coords: trechoAtual, halfW });
+            if (vias.length >= 220) return vias;
+          }
         }
       }
     } catch (e) {}
@@ -2362,7 +2366,7 @@
         if (vistos.has(chave)) continue;
         vistos.add(chave);
         const dist = G.haversineMetros(pos, { lat: p0[1], lon: p0[0] });
-        if (dist > 245) continue;
+        if (dist > 260) continue;
         const props = f.properties || {};
         elems.push({
           type: 'way',
@@ -2374,18 +2378,18 @@
           },
           geometry: anel.map(pt => ({ lon: pt[0], lat: pt[1] }))
         });
-        if (elems.length >= 160) break;
+        if (elems.length >= 140) break;
       }
       if (!elems.length) return;
-      const itens = G.extrairEdificacoes3DOSM(elems, pos, 130);
+      const itens = G.extrairEdificacoes3DOSM(elems, pos, 120);
       if (itens.length > estado.edificacoesReaisOSM.length) {
         estado.edificacoesReaisOSM = itens;
       }
     } catch (e) {}
   }
 
-  // Composição híbrida instantânea (0ms): une edificações reais do OSM (sempre prioritárias) + preenchimento arquitetônico
-  // visual ao longo dos dois lados da rota real em trechos sem cobertura OSM, garantindo cidade 3D cheia e colorida perto do carro!
+  // Composição híbrida instantânea (0ms): valida 100% dos prédios/casas/árvores/postes contra TODAS as ruas reais + rota
+  // (zero prédio no meio da rua nem bloqueando cruzamento!) e preenche todo o entorno visível (0..505m) com arquitetura colorida!
   function comporCenaCidade3D(pos, forcarCorredor) {
     if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.cena3D || !pos) return;
     extrairEdificacoesDeTilesVetoriais(pos);
@@ -2394,18 +2398,39 @@
       ? estado.rota.coords
       : null;
 
+    const viasProx = coletarViasTransversaisProximas(pos);
+    const indiceVias = G.construirIndiceSegmentosVias
+      ? G.construirIndiceSegmentosVias(viasProx, coordsRota, pos, 680)
+      : null;
+
+    // 1) Valida TODOS os prédios reais (OSM + vector tiles) contra TODAS as ruas e a rota: descarta qualquer invasão viária!
+    const reaisLivres = indiceVias && G.filtrarEdificacoesForaDasVias
+      ? G.filtrarEdificacoesForaDasVias(estado.edificacoesReaisOSM, indiceVias)
+      : estado.edificacoesReaisOSM;
+
+    // Assinatura leve evita reconstruir InstancedMeshes idênticos em eventos repetidos (idle/moveend/520ms)
+    const celulaKey = `${Math.round(Number(pos.lat) * 1800)},${Math.round(Number(pos.lon) * 1800)}`;
+    const assinatura = `${estado.rotaSeq}|${celulaKey}|${reaisLivres.length}|${viasProx.length}|${estado.arvoresOSM.length}`;
+    if (!forcarCorredor && assinatura === estado.ultimaAssinaturaCena && estado.edificacoes3D.length > 0) {
+      atualizarFiltroSkylineDistante(pos, false);
+      return;
+    }
+
     if (coordsRota && G.gerarCenarioCorredorRota3D) {
       const precisava = forcarCorredor
         || !estado.corredorCentroPos
-        || G.haversineMetros(estado.corredorCentroPos, pos) > 85;
+        || assinatura !== estado.ultimaAssinaturaCena
+        || G.haversineMetros(estado.corredorCentroPos, pos) > 95;
       if (precisava) {
-        const viasProx = coletarViasTransversaisProximas(pos);
+        const headingRef = Number.isFinite(pos.bearing) ? pos.bearing : (estado.headingAtual || 0);
         const cenaCor = G.gerarCenarioCorredorRota3D({
           coordsRota,
           centro: pos,
-          reaisExistentes: estado.edificacoesReaisOSM,
+          headingAtual: headingRef,
+          reaisExistentes: reaisLivres,
           viasProximas: viasProx,
-          maxEdificacoes: 220,
+          indiceVias,
+          maxEdificacoes: 340,
           maxArvores: 96
         });
         estado.corredorEdificacoes = cenaCor.edificacoes || [];
@@ -2414,16 +2439,9 @@
       }
     }
 
-    // Garante que NENHUM prédio real do OSM invada a pista azul ou esconda a rota à frente do carro
-    const reaisLivres = coordsRota && G.distanciaParaRotaMetros
-      ? estado.edificacoesReaisOSM.filter(ed => {
-        const r = Math.max(ed.largura || 10, ed.profundidade || 10) * 0.50;
-        return G.distanciaParaRotaMetros(ed, coordsRota) >= (r + 6.8);
-      })
-      : estado.edificacoesReaisOSM;
-
     const todasEdif = [...reaisLivres, ...estado.corredorEdificacoes];
     estado.edificacoes3D = todasEdif;
+    estado.ultimaAssinaturaCena = assinatura;
     estado.cena3D.setEdificacoes(todasEdif);
     if (todasEdif.length) {
       registrarMarcoPerf('cidade3DProntaMs', { edificacoesCount: todasEdif.length });
@@ -2431,36 +2449,43 @@
       perf.edificacoesCount = 0;
     }
 
+    // 2) Árvores reais + corredor também validadas contra todas as vias (nenhuma árvore no meio da pista!)
     const mapaArv = new Map();
     for (const a of [...estado.arvoresOSM, ...estado.arvoresCorredor]) {
+      if (indiceVias && G.pontoColideComVias && G.pontoColideComVias(a, 1.5, indiceVias, 0.5)) continue;
       const k = `${Math.round(a.lat * 20000)},${Math.round(a.lon * 20000)}`;
       if (!mapaArv.has(k)) mapaArv.set(k, a);
     }
-    estado.cena3D.setArvores(Array.from(mapaArv.values()).slice(0, 128));
+    estado.cena3D.setArvores(Array.from(mapaArv.values()).slice(0, 96));
 
+    // 3) Postes apenas nas calçadas livres, nunca no meio de rua transversal
     if (coordsRota && G.gerarPostesAoLongoDaRota) {
-      estado.cena3D.setPostes(G.gerarPostesAoLongoDaRota(coordsRota, 36, pos));
+      const postesBrutos = G.gerarPostesAoLongoDaRota(coordsRota, 36, pos);
+      const postesLivres = indiceVias && G.pontoColideComVias
+        ? postesBrutos.filter(p => !G.pontoColideComVias(p, 0.9, indiceVias, 0.1))
+        : postesBrutos;
+      estado.cena3D.setPostes(postesLivres);
     }
     atualizarFiltroSkylineDistante(pos, !!forcarCorredor);
   }
 
-  // Carregamento progressivo leve ao redor do carro (célula de ~245m): traz prédios reais + lojas/restaurantes/estabelecimentos + árvores + semáforos do OSM
+  // Carregamento progressivo leve ao redor do carro (célula de ~220m): traz prédios reais + lojas/restaurantes/estabelecimentos + árvores + semáforos do OSM
   // e atualiza a cena híbrida imediatamente quando chegam, sem congelar o celular!
   async function carregarCidadeProgressivaAoRedor(pos, forcar) {
     if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.cena3D || !pos || !G.extrairEdificacoes3DOSM) return;
-    if (!forcar && estado.prediosLocalPos && G.haversineMetros(estado.prediosLocalPos, pos) < 135) return;
+    if (!forcar && estado.prediosLocalPos && G.haversineMetros(estado.prediosLocalPos, pos) < 145) return;
     const agora = Date.now();
-    if (!forcar && estado.prediosLocalTentativaMs && agora - estado.prediosLocalTentativaMs < 11000) return;
+    if (!forcar && estado.prediosLocalTentativaMs && agora - estado.prediosLocalTentativaMs < 12000) return;
 
     estado.prediosLocalTentativaMs = agora;
     const seq = ++estado.prediosLocalSeq;
     const lat = Number(pos.lat).toFixed(5);
     const lon = Number(pos.lon).toFixed(5);
-    const q = `[out:json][timeout:6];
-      way["building"](around:245,${lat},${lon});out body geom 135;
-      (node["shop"](around:245,${lat},${lon});node["amenity"](around:245,${lat},${lon});node["tourism"](around:245,${lat},${lon});node["office"](around:245,${lat},${lon}););out body 65;
-      node["natural"="tree"](around:245,${lat},${lon});out body 40;
-      node["highway"="traffic_signals"](around:245,${lat},${lon});out body 15;`;
+    const q = `[out:json][timeout:5];
+      way["building"](around:220,${lat},${lon});out body geom 110;
+      (node["shop"](around:220,${lat},${lon});node["amenity"](around:220,${lat},${lon});node["tourism"](around:220,${lat},${lon});node["office"](around:220,${lat},${lon}););out body 50;
+      node["natural"="tree"](around:220,${lat},${lon});out body 32;
+      node["highway"="traffic_signals"](around:220,${lat},${lon});out body 12;`;
 
     for (const url of OVERPASS_AMBIENTE) {
       const ctrl = new AbortController();
@@ -2707,15 +2732,19 @@
             if (estado.semaforosOSM.length || estado.arvoresOSM.length) {
               exibirAmbienteOSMNoMapa();
             }
-            // Dispara composição 0ms + carregamento progressivo OSM em paralelo
+            // Dispara composição 0ms imediata e adia Overpass em 380ms para não competir com o primeiro quadro do mapa/rota
             const pIni = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual) || centro;
             comporCenaCidade3D(pIni, true);
-            carregarCidadeProgressivaAoRedor(pIni, true);
+            setTimeout(() => {
+              if (!estado.aberto || estado.mapGL !== map) return;
+              const pAtu = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual) || pIni;
+              carregarCidadeProgressivaAoRedor(pAtu, true);
+            }, 380);
             registrarMarcoPerf('mapaProntoMs');
             map.once('idle', () => {
               if (!estado.aberto || estado.mapGL !== map) return;
               const pRef = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual) || centro;
-              comporCenaCidade3D(pRef, true);
+              comporCenaCidade3D(pRef, false);
             });
             concluir(true);
           };

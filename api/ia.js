@@ -1,122 +1,59 @@
-// Radar PVSR — função serverless (Vercel): chama Gemini (GEMINI_API_KEY) com fallback Groq (GROQ_API_KEY)
-// e contingência determinística com dados reais do OpenStreetMap/web caso a IA falhe.
-// A chave fica só na variável de ambiente da Vercel, nunca no navegador nem no código.
+// Radar PVSR — função serverless (Vercel + server.cjs):
+// Verifica sites oficiais (incluindo subpáginas como /suites, /cardapio, /estrutura, /tarifas),
+// busca avaliações e fontes públicas na web, e chama Gemini/Groq com contingência real determinística.
+// Chaves ficam exclusivamente nas variáveis de ambiente do servidor.
 
-const SINONIMOS = {
-  hidro: ['hidro', 'hidromassagem', 'jacuzzi', 'ofurô', 'ofuro', 'spa privativo', 'banheira de hidromassagem', 'banheira spa'],
-  cascata: ['cascata', 'cascada', 'cachoeira artificial', "queda d'água", 'queda dagua', 'queda de água'],
-  piscina: ['piscina', 'piscina privativa', 'piscina aquecida'],
-  churrasqueira: ['churrasqueira', 'churrasco', 'área gourmet', 'area gourmet'],
-  sauna: ['sauna'],
-  banheira: ['banheira'],
-  'café da manhã': ['café da manhã', 'cafe da manha', 'breakfast'],
-  estacionamento: ['estacionamento', 'garagem privativa', 'garagem'],
-  'ar-condicionado': ['ar-condicionado', 'ar condicionado'],
-  'teto solar': ['teto solar', 'teto retrátil', 'teto retratil', 'teto que abre'],
-  'música ao vivo': ['música ao vivo', 'musica ao vivo'],
-  'wi-fi': ['wi-fi', 'wifi'],
-  'acessível': ['acessível', 'acessivel']
-};
+const path = require('path');
+const Core = require(path.join(__dirname, '..', 'assets', 'radar-core.js'));
 
-const TERMOS = [...new Set([
-  ...Object.values(SINONIMOS).flat(),
+const TERMOS_RELEVANTES_BASE = [
+  ...Core.COMODIDADES.flatMap(([, termos]) => termos),
   'avalia', 'nota', 'estrela', 'r$', 'preço', 'preco', 'diária', 'diaria', 'pernoite',
-  'promoção', 'promocao', 'suíte', 'suite', 'hidro com cascata'
-])];
-
-const TIPOS_EXCLUIDOS_MOTEL = new Set([
-  'hotel', 'hostel', 'guest_house', 'apartment', 'resort', 'chalet', 'alpine_hut', 'camp_site', 'caravan_site'
-]);
-const RE_NOME_NAO_MOTEL = /\b(hotel|hostel|pousada|guest\s*house|apart(?:amento|-?hotel)?|flat|resort|albergue|hospedaria|inn|suites?\s+hotel)\b/i;
-const RE_NOME_MOTEL = /\bmotel\b/i;
-
-function normalizarTexto(s) {
-  return String(s || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function ehPedidoMotel(pedido, interpretado) {
-  const catInterp = interpretado && (interpretado.cat || interpretado.categoriaId || interpretado.categoria);
-  if (catInterp === 'motel') return true;
-  return /\bmote(?:l|is)\b/.test(normalizarTexto(pedido));
-}
-
-function ehExcluidoDeMotel(item) {
-  if (!item) return true;
-  const tipo = normalizarTexto(item.tipoReal || '');
-  const catId = normalizarTexto(item.categoriaId || '');
-  if (catId && ['hotel', 'pousada', 'hostel', 'resort', 'apartment'].includes(catId)) return true;
-  if (tipo) {
-    for (const proibido of TIPOS_EXCLUIDOS_MOTEL) {
-      if (tipo === 'tourism=' + proibido || tipo === 'amenity=' + proibido) return true;
-    }
-    if (tipo !== 'tourism=motel' && tipo.startsWith('tourism=')) return true;
-  }
-  const nome = normalizarTexto(item.nome || item.titulo || '');
-  if (nome && RE_NOME_NAO_MOTEL.test(nome) && !RE_NOME_MOTEL.test(nome)) return true;
-  return false;
-}
-
-function ehMotelEstrito(item) {
-  if (!item || ehExcluidoDeMotel(item)) return false;
-  const tipo = normalizarTexto(item.tipoReal || '');
-  const catId = normalizarTexto(item.categoriaId || '');
-  if (tipo) return tipo === 'tourism=motel';
-  if (catId) return catId === 'motel';
-  return RE_NOME_MOTEL.test(normalizarTexto(item.nome || ''));
-}
-
-function filtrarPorTipoPedido(pedido, interpretado, lugares) {
-  const lista = Array.isArray(lugares) ? lugares : [];
-  if (ehPedidoMotel(pedido, interpretado)) {
-    return lista.filter(ehMotelEstrito);
-  }
-  const texto = normalizarTexto(pedido);
-  const mapa = [
-    ['motel', ['tourism=motel'], ['motel']],
-    ['hotel', ['tourism=hotel'], ['hotel']],
-    ['pousada', ['tourism=guest_house'], ['pousada']],
-    ['restaurante', ['amenity=restaurant'], ['comer']],
-    ['bar', ['amenity=bar'], ['bares']],
-    ['balada', ['amenity=nightclub'], ['balada']],
-    ['show', ['amenity=theatre', 'amenity=events_venue'], ['shows']],
-    ['turistico', ['tourism=attraction', 'tourism=museum', 'tourism=viewpoint'], ['turistico']],
-    ['loja', [], ['comprar']]
-  ];
-  const pedidos = mapa.filter(([palavra]) => new RegExp('\\b' + palavra + 's?\\b').test(texto));
-  const catInterp = interpretado && (interpretado.cat || interpretado.categoriaId || interpretado.categoria);
-  if (catInterp && !pedidos.some(p => p[2].includes(catInterp))) {
-    const achado = mapa.find(p => p[2].includes(catInterp));
-    if (achado) pedidos.push(achado);
-  }
-  if (!pedidos.length) return lista;
-  const tipos = new Set(pedidos.flatMap(p => p[1]));
-  const cats = new Set(pedidos.flatMap(p => p[2]));
-  return lista.filter(l => {
-    if (!l) return false;
-    if (l.tipoReal && tipos.has(l.tipoReal)) return true;
-    if (cats.has('comprar') && l.tipoReal && l.tipoReal.startsWith('shop=') && l.tipoReal !== 'shop=mall') return true;
-    if (l.categoriaId) return cats.has(l.categoriaId);
-    return false;
-  });
-}
+  'promoção', 'promocao', 'desconto', 'suíte', 'suite', 'cardápio', 'cardapio', 'menu',
+  'não aceita', 'nao aceita', 'sem ', 'não possui', 'nao possui'
+];
 
 // Caches em memória (reaproveitados entre chamadas na mesma instância).
-const cacheTrechos = new Map();
+const cacheSite = new Map();
 const cacheWeb = new Map();
 const cacheResposta = new Map();
+const cacheGeo = new Map();
+const cacheMapa = new Map();
 const TTL = 10 * 60 * 1000;
 
-function doCache(mapa, chave, produzir) {
+const OVERPASS_MIRRORS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://lz4.overpass-api.de/api/interpreter',
+  'https://z.overpass-api.de/api/interpreter'
+];
+
+const CATS_SERVER = {
+  comer: { nome: 'Comer', filtros: ['["amenity"="restaurant"]'], termo: 'restaurante' },
+  motel: { nome: 'Motel', filtros: ['["tourism"="motel"]', '["amenity"="love_hotel"]'], termo: 'motel' },
+  hotel: { nome: 'Hotel', filtros: ['["tourism"="hotel"]'], termo: 'hotel' },
+  pousada: { nome: 'Pousada', filtros: ['["tourism"="guest_house"]'], termo: 'pousada' },
+  lazer: { nome: 'Lazer', filtros: ['["leisure"~"^(park|stadium|sports_centre|fitness_centre)$"]'], termo: 'parque lazer' },
+  comprar: { nome: 'Comprar', filtros: ['["shop"]["shop"!~"^mall$"]'], termo: 'loja' },
+  balada: { nome: 'Balada', filtros: ['["amenity"="nightclub"]'], termo: 'balada' },
+  bares: { nome: 'Bares', filtros: ['["amenity"="bar"]'], termo: 'bar' },
+  shows: { nome: 'Shows', filtros: ['["amenity"~"^(theatre|events_venue)$"]'], termo: 'teatro show' },
+  turistico: { nome: 'Turístico', filtros: ['["tourism"~"^(attraction|museum|viewpoint)$"]'], termo: 'ponto turístico' }
+};
+
+function doCache(mapa, chave, produzir, validar) {
   const item = mapa.get(chave);
   if (item && Date.now() - item.t < TTL) return item.promessa;
-  const promessa = Promise.resolve().then(produzir).catch(() => null);
+  const promessa = Promise.resolve().then(produzir).then(res => {
+    if (validar && !validar(res)) {
+      if (mapa.get(chave)?.promessa === promessa) mapa.delete(chave);
+    }
+    return res;
+  }).catch(() => {
+    if (mapa.get(chave)?.promessa === promessa) mapa.delete(chave);
+    return null;
+  });
   mapa.set(chave, { t: Date.now(), promessa });
-  if (mapa.size > 200) mapa.delete(mapa.keys().next().value);
+  if (mapa.size > 240) mapa.delete(mapa.keys().next().value);
   return promessa;
 }
 
@@ -129,10 +66,16 @@ const ENTIDADES = {
 
 function limparHtml(html) {
   return String(html || '')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(+n))
+    .replace(/-->/g, ' ')
+    .replace(/&#(\d+);/g, (m, n) => {
+      const code = Number(n);
+      return Number.isFinite(code) && code > 0 && code < 0x10ffff ? String.fromCodePoint(code) : ' ';
+    })
     .replace(/&([A-Za-z]+);/g, (m, nome) => ENTIDADES[nome] ||
       ({ nbsp: ' ', amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' })[nome] || ' ')
     .replace(/\s+/g, ' ').trim();
@@ -142,29 +85,61 @@ function urlPublicaSegura(url) {
   try {
     const u = new URL(url);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-    const h = u.hostname.toLowerCase();
-    if (h === 'localhost' || h === '::1' || h.endsWith('.local') || h.endsWith('.internal')) return false;
-    if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) return false;
+    if (u.username || u.password) return false;
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (!h) return false;
+    if (h === 'localhost' || h === '::1' || h === '0:0:0:0:0:0:0:1' || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.localhost')) return false;
+    // IPv4 privado / loopback / link-local / CGNAT / metadata
+    if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h)) return false;
+    // IPv6 loopback / link-local / ULA / IPv4-mapped privado
+    if (/^(::1$|fe80:|fc|fd|::ffff:(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.))/i.test(h)) return false;
+    // Rejeita IPv4 em formato inteiro ou octal obscuro
+    if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return false;
     return true;
   } catch (e) {
     return false;
   }
 }
 
-async function baixarTexto(url, tetoMs) {
-  if (!urlPublicaSegura(url)) return '';
+async function baixarTexto(urlInicial, tetoMs) {
+  let urlAtual = urlInicial;
+  if (!urlPublicaSegura(urlAtual)) return '';
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), Math.max(400, tetoMs));
+  const timer = setTimeout(() => ctrl.abort(), Math.max(500, tetoMs || 2200));
   try {
-    const r = await fetch(url, {
-      signal: ctrl.signal, redirect: 'follow',
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; RadarPVSR/1.0)', 'Accept-Language': 'pt-BR' }
-    });
-    if (!r.ok || !r.body) return '';
+    let r = null;
+    for (let hop = 0; hop < 4; hop++) {
+      if (!urlPublicaSegura(urlAtual)) return '';
+      r = await fetch(urlAtual, {
+        signal: ctrl.signal,
+        redirect: 'manual',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; RadarPVSR/2.0)',
+          'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.5'
+        }
+      });
+      if (r.status >= 300 && r.status < 400) {
+        const loc = r.headers.get('location');
+        if (!loc) return '';
+        try {
+          urlAtual = new URL(loc, urlAtual).href;
+        } catch (e) {
+          return '';
+        }
+        continue;
+      }
+      break;
+    }
+    if (!r || !r.ok || !r.body) return '';
+    const ct = (r.headers.get('content-type') || '').toLowerCase();
+    if (ct && !ct.includes('text/') && !ct.includes('html') && !ct.includes('json') && !ct.includes('xml')) {
+      try { await r.body.cancel(); } catch (e) { /* ok */ }
+      return '';
+    }
     const leitor = r.body.getReader();
     const decod = new TextDecoder();
     let texto = '';
-    while (texto.length < 150000) {
+    while (texto.length < 180000) {
       const { done, value } = await leitor.read();
       if (done) break;
       texto += decod.decode(value, { stream: true });
@@ -178,43 +153,453 @@ async function baixarTexto(url, tetoMs) {
   }
 }
 
-function frasesUteis(textoLimpo, maximo) {
-  const texto = textoLimpo.slice(0, 90000);
-  const baixa = texto.toLowerCase();
+function frasesUteis(textoLimpo, atributosExtras, maximo) {
+  const texto = textoLimpo.slice(0, 100000);
+  const baixa = Core.normalizarTexto(texto);
+  const termos = [...new Set([
+    ...(atributosExtras || []).flatMap(a => Core.sinonimosDoAtributo(a)),
+    ...TERMOS_RELEVANTES_BASE
+  ].map(Core.normalizarTexto).filter(t => t.length >= 2))];
   const uteis = [];
-  const jaTem = trecho => uteis.some(u => u.toLowerCase().includes(trecho.toLowerCase().slice(0, 40)));
-  for (const termo of TERMOS) {
+  const jaTem = trecho => uteis.some(u => u.toLowerCase().includes(trecho.toLowerCase().slice(0, 36)));
+  for (const termo of termos) {
     let pos = baixa.indexOf(termo);
     let voltas = 0;
     while (pos >= 0 && voltas < 2 && uteis.length < (maximo || 6)) {
-      const trecho = texto.slice(Math.max(0, pos - 130), pos + termo.length + 150).trim();
-      if (trecho.length >= 20 && !jaTem(trecho)) uteis.push('…' + trecho + '…');
+      const trecho = texto.slice(Math.max(0, pos - 120), pos + termo.length + 140).trim();
+      if (trecho.length >= 18 && !jaTem(trecho)) uteis.push('…' + trecho + '…');
       pos = baixa.indexOf(termo, pos + termo.length);
       voltas++;
     }
     if (uteis.length >= (maximo || 6)) break;
   }
-  return uteis.join(' | ').slice(0, 1400);
+  return uteis.join(' | ').slice(0, 1500);
 }
 
-function evidenciaDaPagina(html, maximo) {
-  if (!html) return '';
+function extrairSubpaginasRelevantes(html, baseUrl, atributos) {
+  if (!html || !baseUrl) return [];
+  let origemUrl;
+  try { origemUrl = new URL(baseUrl); } catch (e) { return []; }
+  const palavrasChave = [
+    'suite', 'suites', 'acomodac', 'quarto', 'estrutura', 'servico', 'servicos',
+    'comodid', 'cardapio', 'menu', 'sobre', 'espaco', 'tarifa', 'preco', 'precos',
+    'valor', 'valores', 'promo', 'oferta', 'pet', 'lazer', 'piscina', 'hidro', 'area', 'varanda', 'churras'
+  ];
+  for (const a of (atributos || [])) {
+    const n = Core.normalizarTexto(a).split(' ')[0];
+    if (n && n.length >= 3) palavrasChave.push(n);
+  }
+  const reLink = /<a[^>]+href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const achados = [];
+  const vistos = new Set([origemUrl.href.replace(/\/$/, '')]);
+  let m;
+  while ((m = reLink.exec(html)) && achados.length < 24) {
+    const rawHref = m[1].trim();
+    if (!rawHref || /^(mailto:|tel:|javascript:)/i.test(rawHref)) continue;
+    let abs;
+    try { abs = new URL(rawHref, origemUrl.href); } catch (e) { continue; }
+    if (abs.origin !== origemUrl.origin) continue;
+    if (!urlPublicaSegura(abs.href)) continue;
+    const normHref = abs.href.replace(/\/$/, '');
+    if (vistos.has(normHref)) continue;
+    if (/\.(jpg|jpeg|png|gif|webp|svg|pdf|zip|mp4|css|js)$/i.test(abs.pathname)) continue;
+    const ancora = Core.normalizarTexto(limparHtml(m[2]));
+    const caminho = Core.normalizarTexto(abs.pathname);
+    let score = 0;
+    for (const kw of palavrasChave) {
+      if (caminho.includes(kw)) score += 3;
+      if (ancora.includes(kw)) score += 2;
+    }
+    if (score > 0) {
+      vistos.add(normHref);
+      achados.push({ url: abs.href, caminho: abs.pathname, ancora, score });
+    }
+  }
+  achados.sort((a, b) => b.score - a.score);
+  return achados.slice(0, 2);
+}
+
+function evidenciaDaPagina(html, atributos, maximo) {
+  if (!html) return { resumo: '', textoLimpo: '' };
+  const textoLimpo = limparHtml(html);
   const partes = [];
   const titulo = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  if (titulo) partes.push('título da página: ' + limparHtml(titulo[1]));
+  if (titulo) partes.push('título: ' + limparHtml(titulo[1]));
   const meta = html.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']+)["']/i) ||
     html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:name|property)=["'](?:description|og:description)["']/i);
-  if (meta) partes.push('descrição da página: ' + limparHtml(meta[1]));
-  const trechos = frasesUteis(limparHtml(html), maximo || 5);
+  if (meta) partes.push('descrição: ' + limparHtml(meta[1]));
+  const trechos = frasesUteis(textoLimpo, atributos, maximo || 5);
   if (trechos) partes.push(trechos);
-  return partes.join(' | ').slice(0, 1600);
+  return { resumo: partes.join(' | ').slice(0, 1600), textoLimpo };
 }
 
-function trechosDoSite(site) {
-  if (!site) return Promise.resolve('');
-  const url = site.startsWith('http') ? site : 'https://' + site;
-  return doCache(cacheTrechos, url, async () => evidenciaDaPagina(await baixarTexto(url, 1600), 5))
-    .then(v => v || '');
+function mesclarEvidencias(dest, nova) {
+  if (!nova) return dest;
+  for (const item of (nova.confirmado || [])) {
+    if (!dest.confirmado.some(x => Core.normalizarTexto(x.atributo) === Core.normalizarTexto(item.atributo))) {
+      dest.confirmado.push(item);
+    }
+  }
+  for (const item of (nova.negado || [])) {
+    // Negação explícita no site oficial prevalece apenas se ainda não confirmada, ou registra conflito claro
+    if (!dest.negado.some(x => Core.normalizarTexto(x.atributo) === Core.normalizarTexto(item.atributo))) {
+      dest.negado.push(item);
+    }
+  }
+  if (!dest.preco && nova.preco) dest.preco = nova.preco;
+  if (!dest.promo && nova.promo) dest.promo = nova.promo;
+  if (!dest.nota && nova.nota) dest.nota = nova.nota;
+  return dest;
+}
+
+function urlSemWww(url) {
+  try {
+    const u = new URL(url);
+    if (!/^www\./i.test(u.hostname)) return '';
+    u.hostname = u.hostname.replace(/^www\./i, '');
+    return urlPublicaSegura(u.href) ? u.href : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function inspecionarSiteOficial(site, atributos) {
+  if (!site) {
+    return Promise.resolve({
+      resumoTexto: '',
+      confirmado: [],
+      negado: [],
+      preco: null,
+      promo: null,
+      nota: null,
+      paginasLidas: []
+    });
+  }
+  const url = /^https?:\/\//i.test(site) ? site.trim() : 'https://' + String(site).trim();
+  const chave = url + '|' + (atributos || []).map(Core.normalizarTexto).sort().join(',');
+  return doCache(cacheSite, chave, async () => {
+    const saida = {
+      resumoTexto: '',
+      confirmado: [],
+      negado: [],
+      preco: null,
+      promo: null,
+      nota: null,
+      paginasLidas: []
+    };
+    let urlEfetiva = url;
+    let htmlHome = await baixarTexto(urlEfetiva, 4200);
+    if (!htmlHome) {
+      const alt = urlSemWww(urlEfetiva);
+      if (alt) {
+        htmlHome = await baixarTexto(alt, 3400);
+        if (htmlHome) urlEfetiva = alt;
+      }
+    }
+    if (!htmlHome) return saida;
+    saida.paginasLidas.push(urlEfetiva);
+    const homeInfo = evidenciaDaPagina(htmlHome, atributos, 5);
+    const evHome = Core.analisarEvidenciaTexto(homeInfo.textoLimpo, atributos, 'Site oficial', urlEfetiva);
+    mesclarEvidencias(saida, evHome);
+    const resumos = [];
+    if (homeInfo.resumo) resumos.push('[Home] ' + homeInfo.resumo);
+
+    // Se faltam atributos confirmados ou preço/promoção, abre até 2 subpáginas relevantes (ex: /suites, /cardapio, /tarifas)
+    const precisaMais = (atributos || []).some(a =>
+      !saida.confirmado.some(c => Core.normalizarTexto(c.atributo) === Core.normalizarTexto(a)) &&
+      !saida.negado.some(n => Core.normalizarTexto(n.atributo) === Core.normalizarTexto(a))
+    ) || !saida.preco;
+
+    if (precisaMais) {
+      const subpaginas = extrairSubpaginasRelevantes(htmlHome, urlEfetiva, atributos);
+      if (subpaginas.length) {
+        const subHtmls = await Promise.all(subpaginas.map(sp => baixarTexto(sp.url, 3200)));
+        subpaginas.forEach((sp, idx) => {
+          const sh = subHtmls[idx];
+          if (!sh) return;
+          saida.paginasLidas.push(sp.url);
+          const subInfo = evidenciaDaPagina(sh, atributos, 4);
+          const rotulo = 'Site oficial (' + (sp.caminho && sp.caminho.length <= 28 ? sp.caminho : 'subpágina') + ')';
+          const evSub = Core.analisarEvidenciaTexto(subInfo.textoLimpo, atributos, rotulo, sp.url);
+          mesclarEvidencias(saida, evSub);
+          if (subInfo.resumo) resumos.push('[' + sp.caminho + '] ' + subInfo.resumo.slice(0, 650));
+        });
+      }
+    }
+
+    saida.resumoTexto = resumos.join(' || ').slice(0, 2200);
+    return saida;
+  }, res => !!(res && res.paginasLidas && res.paginasLidas.length > 0)).then(v => v || {
+    resumoTexto: '',
+    confirmado: [],
+    negado: [],
+    preco: null,
+    promo: null,
+    nota: null,
+    paginasLidas: []
+  });
+}
+
+/* ===== Geocodificação + Descoberta Real no Servidor (Overpass + Nominatim/Photon + Diretórios Públicos) ===== */
+async function geocodificarServidor(texto) {
+  const limpo = String(texto || '').trim();
+  if (!limpo || /^sua\s+localiza/i.test(limpo)) return null;
+  const chave = Core.normalizarTexto(limpo);
+  return doCache(cacheGeo, chave, async () => {
+    const qBrasil = /brasil|brazil/i.test(limpo) ? limpo : (limpo + ', Brasil');
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 5000);
+      const r = await fetch(
+        'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=' + encodeURIComponent(qBrasil),
+        {
+          signal: ctrl.signal,
+          headers: { 'User-Agent': 'RadarPVSR/2.0 (https://radarpvsr.local)', 'Accept-Language': 'pt-BR,pt;q=0.9' }
+        }
+      );
+      clearTimeout(tm);
+      if (r.ok) {
+        const j = await r.json();
+        if (Array.isArray(j) && j[0] && j[0].lat != null && j[0].lon != null) {
+          return {
+            lat: Number(j[0].lat),
+            lon: Number(j[0].lon),
+            nome: String(j[0].display_name || limpo).split(',').slice(0, 2).join(',').trim(),
+            consulta: limpo
+          };
+        }
+      }
+    } catch (e) { /* segue para Photon */ }
+
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 5000);
+      const r2 = await fetch(
+        'https://photon.komoot.io/api/?limit=1&q=' + encodeURIComponent(qBrasil),
+        { signal: ctrl.signal, headers: { 'User-Agent': 'RadarPVSR/2.0' } }
+      );
+      clearTimeout(tm);
+      if (r2.ok) {
+        const j2 = await r2.json();
+        const feat = j2 && j2.features && j2.features[0];
+        if (feat && feat.geometry && Array.isArray(feat.geometry.coordinates)) {
+          const [lon, lat] = feat.geometry.coordinates;
+          const p = feat.properties || {};
+          return {
+            lat: Number(lat),
+            lon: Number(lon),
+            nome: [p.name, p.city || p.state].filter(Boolean).join(', ') || limpo,
+            consulta: limpo
+          };
+        }
+      }
+    } catch (e) { /* sem geocode */ }
+    return null;
+  }, res => !!(res && res.lat != null && res.lon != null));
+}
+
+function elementoOsmParaLugar(el, catId, origemRef) {
+  if (!el || !el.tags || !el.tags.name) return null;
+  const catInfo = CATS_SERVER[catId] || CATS_SERVER.comer;
+  if (!Core.tipoConfere(catId, el.tags)) return null;
+  const lat = el.lat != null ? Number(el.lat) : (el.center && el.center.lat != null ? Number(el.center.lat) : null);
+  const lon = el.lon != null ? Number(el.lon) : (el.center && el.center.lon != null ? Number(el.center.lon) : null);
+  const t = el.tags;
+  const end = [t['addr:street'], t['addr:housenumber'], t['addr:suburb'], t['addr:city']].filter(Boolean).join(', ');
+  const dKm = (origemRef && lat != null && lon != null) ? Core.distKm(origemRef, { lat, lon }) : null;
+  return {
+    nome: t.name,
+    categoria: catInfo.nome,
+    categoriaId: catId,
+    tipoReal: Core.tipoReal(t),
+    lat,
+    lon,
+    endereco: end || 'não divulgado',
+    horario: t.opening_hours || 'não divulgado',
+    telefone: t.phone || t['contact:phone'] || '',
+    site: t.website || t['contact:website'] || '',
+    comodidades: Core.comodidadesOSM(t),
+    distanciaKm: dKm != null ? Number(dKm.toFixed(2)) : null
+  };
+}
+
+async function buscarOverpassServidor(catId, origemRef, raioKm, limite = 60) {
+  if (!origemRef || origemRef.lat == null || origemRef.lon == null) return [];
+  const catInfo = CATS_SERVER[catId] || CATS_SERVER.comer;
+  const raioM = Math.max(600, Math.round(Number(raioKm) * 1000));
+  const chave = [catId, Number(origemRef.lat).toFixed(3), Number(origemRef.lon).toFixed(3), raioM].join('|');
+
+  return doCache(cacheMapa, chave, async () => {
+    const blocos = catInfo.filtros.map(f =>
+      `node${f}["name"](around:${raioM},${origemRef.lat},${origemRef.lon});way${f}["name"](around:${raioM},${origemRef.lat},${origemRef.lon});`
+    ).join('');
+    const timeoutOverpass = raioKm >= 50 ? 14 : 10;
+    const q = `[out:json][timeout:${timeoutOverpass}];(${blocos});out center tags ${limite};`;
+
+    for (const mirror of OVERPASS_MIRRORS) {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), raioKm >= 50 ? 9000 : 6500);
+      try {
+        const r = await fetch(mirror, {
+          method: 'POST',
+          signal: ctrl.signal,
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+            'User-Agent': 'RadarPVSR/2.0 (https://radarpvsr.local)'
+          },
+          body: 'data=' + encodeURIComponent(q)
+        });
+        clearTimeout(tm);
+        if (!r.ok) continue;
+        const txt = await r.text();
+        if (!txt || txt.trim().startsWith('<')) continue;
+        const dados = JSON.parse(txt);
+        if (!dados || !Array.isArray(dados.elements)) continue;
+        const lugares = dados.elements
+          .map(e => elementoOsmParaLugar(e, catId, origemRef))
+          .filter(Boolean);
+        return Core.filtrarLugaresPorCategoria(Core.deduplicarLugares(lugares), catId, catId === 'motel' ? 'motel' : '')
+          .sort((a, b) => (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999));
+      } catch (e) {
+        clearTimeout(tm);
+      }
+    }
+    return [];
+  }, res => Array.isArray(res) && res.length > 0).then(v => v || []);
+}
+
+async function buscarPoisNominatimPhoton(catId, regiaoTexto, origemRef, limiteKm) {
+  const catInfo = CATS_SERVER[catId] || CATS_SERVER.comer;
+  const reg = String(regiaoTexto || '').trim() || 'São Paulo, Brasil';
+  const consulta = `${catInfo.termo} ${reg}`.trim();
+  const achados = [];
+
+  try {
+    const ctrl = new AbortController();
+    const tm = setTimeout(() => ctrl.abort(), 5000);
+    const params = new URLSearchParams({
+      q: consulta,
+      limit: '15'
+    });
+    if (origemRef && origemRef.lat != null && origemRef.lon != null) {
+      params.set('lat', String(origemRef.lat));
+      params.set('lon', String(origemRef.lon));
+    }
+    const r = await fetch('https://photon.komoot.io/api/?' + params.toString(), {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'RadarPVSR/2.0' }
+    });
+    clearTimeout(tm);
+    if (r.ok) {
+      const j = await r.json();
+      for (const feat of (j.features || [])) {
+        const p = feat.properties || {};
+        const coords = feat.geometry && feat.geometry.coordinates;
+        if (!p.name || !Array.isArray(coords)) continue;
+        const [lon, lat] = coords;
+        const tagsSim = {};
+        if (p.osm_key && p.osm_value) tagsSim[p.osm_key] = p.osm_value;
+        tagsSim.name = p.name;
+        const tipo = Core.tipoReal(tagsSim);
+        const item = {
+          nome: p.name,
+          categoria: catInfo.nome,
+          categoriaId: catId,
+          tipoReal: tipo,
+          lat: Number(lat),
+          lon: Number(lon),
+          endereco: [p.street, p.housenumber, p.district, p.city].filter(Boolean).join(', ') || 'não divulgado',
+          horario: 'não divulgado',
+          telefone: '',
+          site: '',
+          comodidades: [],
+          distanciaKm: origemRef ? Number((Core.distKm(origemRef, { lat: Number(lat), lon: Number(lon) }) || 0).toFixed(2)) : null
+        };
+        if (catId === 'motel' && !Core.ehMotelEstrito(item)) continue;
+        if (limiteKm && item.distanciaKm != null && item.distanciaKm > limiteKm) continue;
+        achados.push(item);
+      }
+    }
+  } catch (e) { /* segue */ }
+
+  // Fallback Nominatim com extratags=1 (retorna website/telefone/horário oficiais mesmo sem Overpass!)
+  try {
+    const ctrl = new AbortController();
+    const tm = setTimeout(() => ctrl.abort(), 5000);
+    const urlNom = 'https://nominatim.openstreetmap.org/search?format=json&limit=15&countrycodes=br&extratags=1&addressdetails=1&q=' + encodeURIComponent(consulta);
+    const rN = await fetch(urlNom, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'RadarPVSR/2.0 (https://radarpvsr.local)', 'Accept-Language': 'pt-BR,pt;q=0.9' }
+    });
+    clearTimeout(tm);
+    if (rN.ok) {
+      const listaN = await rN.json();
+      for (const n of (Array.isArray(listaN) ? listaN : [])) {
+        const nome = String(n.name || (n.display_name || '').split(',')[0] || '').trim();
+        if (!nome || n.lat == null || n.lon == null) continue;
+        const xt = n.extratags || {};
+        const addr = n.address || {};
+        const tagsSim = { ...xt, name: nome };
+        if (n.class && n.type) tagsSim[n.class] = n.type;
+        const tipo = Core.tipoReal(tagsSim);
+        const end = [addr.road, addr.house_number, addr.suburb || addr.neighbourhood, addr.city || addr.town].filter(Boolean).join(', ');
+        const lat = Number(n.lat), lon = Number(n.lon);
+        const item = {
+          nome,
+          categoria: catInfo.nome,
+          categoriaId: catId,
+          tipoReal: tipo,
+          lat,
+          lon,
+          endereco: end || 'não divulgado',
+          horario: xt.opening_hours || 'não divulgado',
+          telefone: xt.phone || xt['contact:phone'] || '',
+          site: xt.website || xt['contact:website'] || '',
+          comodidades: Core.comodidadesOSM(tagsSim),
+          distanciaKm: origemRef ? Number((Core.distKm(origemRef, { lat, lon }) || 0).toFixed(2)) : null
+        };
+        if (catId === 'motel' && !Core.ehMotelEstrito(item)) continue;
+        if (limiteKm && item.distanciaKm != null && item.distanciaKm > limiteKm) continue;
+        achados.push(item);
+      }
+    }
+  } catch (e) { /* segue */ }
+
+  return Core.deduplicarLugares(achados).sort((a, b) => (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999));
+}
+
+function ordenarCandidatosParaInspecao(lista, attrs) {
+  return [...(lista || [])].sort((a, b) => {
+    const pa = (attrs || []).filter(c => (a.comodidades || []).includes(c)).length;
+    const pb = (attrs || []).filter(c => (b.comodidades || []).includes(c)).length;
+    if (pb !== pa) return pb - pa;
+    const sa = a.site && a.site !== 'não divulgado' ? 1 : 0;
+    const sb = b.site && b.site !== 'não divulgado' ? 1 : 0;
+    if (sb !== sa) return sb - sa;
+    return (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999);
+  });
+}
+
+async function investigarEmLotes(candidatos, destino, attrs, opcoes = {}) {
+  const tamanhoLote = opcoes.tamanhoLote || 5;
+  const saida = [];
+  for (let i = 0; i < candidatos.length; i += tamanhoLote) {
+    const lote = candidatos.slice(i, i + tamanhoLote);
+    const resLote = await Promise.all(lote.map((l, idx) => {
+      if (opcoes.aoVerificarSite && l.site && l.site !== 'não divulgado') {
+        opcoes.aoVerificarSite(l.nome, dominioDe(l.site));
+      }
+      return investigarLugarCompleto(l, destino, attrs, {
+        buscarWeb: Boolean(opcoes.buscarWeb && (i + idx) < 4),
+        buscarPreco: Boolean(opcoes.buscarPreco)
+      });
+    }));
+    saida.push(...resLote);
+    if (opcoes.pararSeConfirmados && saida.filter(e => e.confirmado.length > 0).length >= opcoes.pararSeConfirmados) {
+      break;
+    }
+  }
+  return saida;
 }
 
 function extrairResultados(html, motor) {
@@ -244,15 +629,15 @@ function extrairResultados(html, motor) {
       resultados.push({ titulo: limparHtml(m[2]), link, trecho: limparHtml(trechoHtml ? trechoHtml[1] : '') });
     }
   }
-  return resultados.filter(r => r.titulo && /^https?:\/\//.test(r.link));
+  return resultados.filter(r => r.titulo && urlPublicaSegura(r.link));
 }
 
 function buscarNaWeb(consulta) {
   return doCache(cacheWeb, consulta, async () => {
     const q = encodeURIComponent(consulta);
     const fontes = [
-      baixarTexto('https://html.duckduckgo.com/html/?q=' + q, 2200).then(h => extrairResultados(h, 'ddg')),
-      baixarTexto('https://www.bing.com/search?q=' + q + '&setlang=pt-BR&cc=BR', 2200).then(h => extrairResultados(h, 'bing'))
+      baixarTexto('https://html.duckduckgo.com/html/?q=' + q, 2400).then(h => extrairResultados(h, 'ddg')),
+      baixarTexto('https://www.bing.com/search?q=' + q + '&setlang=pt-BR&cc=BR', 2400).then(h => extrairResultados(h, 'bing'))
     ];
     const todas = await Promise.allSettled(fontes);
     const vistos = new Set();
@@ -268,188 +653,394 @@ function buscarNaWeb(consulta) {
   }).then(v => v || []);
 }
 
-function gerarConsultas(pedido, interpretado, destino) {
-  const ent = interpretado || {};
-  const categoria = ent.categoria === 'motel' ? 'motel' : (ent.categoria || '');
-  const comodidades = ent.comodidades || [];
-  const sinonimos = comodidades.flatMap(c => (SINONIMOS[c] || [c]).slice(0, 3));
-  const regiao = (destino || '').replace(/,?\s*(brasil)$/i, '').trim();
-  const consultas = [];
-  const base = [categoria, ...comodidades].filter(Boolean).join(' ');
-  if (base) consultas.push((base + ' ' + regiao).trim());
-  if (comodidades.length) {
-    consultas.push((categoria + ' com ' + sinonimos.join(' ') + ' ' + regiao).trim());
-    consultas.push(('"' + comodidades.join('" "') + '" ' + categoria + ' ' + regiao).trim());
-  }
-  if (categoria === 'motel') {
-    consultas.push(('guia de motéis ' + regiao + ' ' + comodidades.join(' ')).trim());
-    consultas.push(('melhores motéis ' + regiao + ' avaliações ' + comodidades.join(' ')).trim());
-  } else if (pedido) {
-    consultas.push((pedido + ' ' + regiao).trim().slice(0, 140));
-  }
-  return [...new Set(consultas.filter(Boolean))].slice(0, 3);
-}
-
 function dominioDe(link) {
   try { return new URL(link).hostname.replace(/^www\./, ''); } catch (e) { return link; }
 }
 
-function campoOuNaoDivulgado(v) {
-  const s = String(v || '').trim();
-  if (!s || /^n[aã]o informado$/i.test(s) || /^endere[cç]o n[aã]o informado$/i.test(s)) return 'não divulgado';
-  return s;
+const DOMINIOS_RUIDO = /(?:^|\.)(?:climatempo\.com\.br|tempo\.com|accuweather\.com|weather\.com|dicio\.com\.br|significados\.com\.br|sinonimos\.com\.br|priberam\.org|michaelis\.uol\.com\.br|wiktionary\.org)$/i;
+
+function ehResultadoWebRelevante(r, categoria, atributos) {
+  if (!r || !r.link) return false;
+  const dom = dominioDe(r.link);
+  if (DOMINIOS_RUIDO.test(dom)) return false;
+  const txt = Core.normalizarTexto((r.titulo || '') + ' ' + (r.trecho || '') + ' ' + dom);
+  if (/previsao\s+do\s+tempo|clima\s+e\s+previsao|temperatura\s+agora/.test(txt)) return false;
+  const catTermos = {
+    motel: ['motel', 'moteis', 'suite', 'suites', 'guia de moteis', 'guiademoteis'],
+    comer: ['restaurante', 'gastronomia', 'cardapio', 'bistro', 'pizzaria', 'churrascaria', 'comida', 'bar', 'cafe', 'tripadvisor', 'yelp'],
+    bares: ['bar', 'boteco', 'pub', 'chopp', 'cerveja', 'drinks'],
+    hotel: ['hotel', 'hoteis', 'hospedagem'],
+    pousada: ['pousada', 'pousadas', 'hospedagem']
+  }[categoria] || [];
+  const attrTermos = (atributos || []).flatMap(a => Core.sinonimosDoAtributo(a).map(Core.normalizarTexto));
+  const todosTermos = [...catTermos, ...attrTermos].filter(t => t.length >= 3);
+  if (!todosTermos.length) return true;
+  return todosTermos.some(t => txt.includes(t));
 }
 
-function formatarKm(km) {
-  return km != null && Number.isFinite(Number(km)) ? Number(km).toFixed(1).replace('.', ',') + ' km' : 'não divulgado';
+function mencionaLugar(texto, nomeLugar) {
+  const t = Core.normalizarTexto(texto);
+  const tokens = Core.normalizarTexto(nomeLugar)
+    .split(/\s+/)
+    .filter(w => w.length >= 3 && !/^(motel|hotel|bar|restaurante|pizzaria|churrascaria|cafe|lanchonete|do|da|de|dos|das)$/.test(w));
+  if (!tokens.length) return t.includes(Core.normalizarTexto(nomeLugar));
+  const batidos = tokens.filter(w => t.includes(w));
+  return batidos.length >= Math.min(2, tokens.length);
 }
 
-async function fichaComEvidencia(l, i) {
-  const trechos = await trechosDoSite(l.site);
-  return `${i + 1}. ${l.nome} | ${l.categoria || ''} | ${campoOuNaoDivulgado(l.endereco)} | ` +
-    `${formatarKm(l.distanciaKm)} | horário: ${campoOuNaoDivulgado(l.horario)} | ` +
-    `telefone: ${campoOuNaoDivulgado(l.telefone)} | confirmado no mapa (OpenStreetMap): ${l.comodidades && l.comodidades.length ? l.comodidades.join(', ') : 'nenhuma comodidade registrada'} | ` +
-    `site oficial: ${campoOuNaoDivulgado(l.site)}${trechos ? ` | trechos do site oficial: "${trechos}"` : ' | sem trechos do site oficial'}`;
-}
+async function buscarEvidenciaWebParaLugar(lugar, destino, atributos, buscarPreco) {
+  const regiao = String(destino || '').split(',')[0].replace(/,?\s*brasil$/i, '').trim();
+  const termosExtra = buscarPreco
+    ? 'preço OR promoção OR diária OR cardápio'
+    : (atributos && atributos.length ? atributos.slice(0, 2).join(' ') + ' avaliações' : 'avaliações estrutura');
+  const q = `"${lugar.nome}" ${regiao} ${termosExtra}`.trim();
+  const resultados = await buscarNaWeb(q);
+  const saida = {
+    confirmado: [],
+    negado: [],
+    preco: null,
+    promo: null,
+    nota: null,
+    fontesConsultadas: []
+  };
+  if (!resultados.length) return saida;
 
-function montarFallbackServidor({ tarefa, destino, clima, companhia, pedido, interpretado, lugar, lugares, paginasWeb, motivo }) {
-  const lista = Array.isArray(lugares) ? lugares : [];
-  if (tarefa === 'ideias' && lugar) {
-    return [
-      `Resumo com dados reais do mapa OpenStreetMap para ${lugar.nome}${motivo ? ' (' + motivo + ')' : ''}.`,
-      `Pergunta: "${pedido || 'o que fazer aqui'}" · Companhia: ${companhia || 'não informada'}.`,
-      '',
-      '1) O que o lugar confirma oferecer (OpenStreetMap):',
-      lugar.comodidades && lugar.comodidades.length
-        ? `   • Confirmado no mapa: ${lugar.comodidades.join(', ')}.`
-        : '   • Nenhuma comodidade específica registrada no mapa OpenStreetMap.',
-      `   • Endereço: ${campoOuNaoDivulgado(lugar.endereco)} · Distância: ${formatarKm(lugar.distanciaKm)}`,
-      `   • Horário: ${campoOuNaoDivulgado(lugar.horario)} · Preço: não divulgado · Nota: não divulgado`,
-      `   • Telefone: ${campoOuNaoDivulgado(lugar.telefone)} · Site: ${campoOuNaoDivulgado(lugar.site)}`,
-      '',
-      '2) Ideias práticas (marcar como ideia — confirmar estrutura direto com o local):',
-      '   • Ideia 1: Planejar o momento sem pressa, levando trilha sonora ou um detalhe especial para a ocasião.',
-      '   • Ideia 2: Ligar ou consultar o site oficial para confirmar comodidades desejadas e opções de reserva/pacote (não confirmado no mapa).',
-      '   • Ideia 3: Combinar a visita com outra parada real próxima da sua lista para completar o passeio.'
-    ].join('\n');
+  // Analisa trechos de resultados que realmente mencionam o lugar
+  const relevantes = resultados.filter(r => mencionaLugar(r.titulo + ' ' + r.trecho + ' ' + r.link, lugar.nome)).slice(0, 4);
+  for (const r of relevantes) {
+    const fonteLbl = 'Web/avaliações (' + dominioDe(r.link) + ')';
+    saida.fontesConsultadas.push({ titulo: r.titulo, url: r.link, dominio: dominioDe(r.link) });
+    const ev = Core.analisarEvidenciaTexto(r.titulo + '. ' + r.trecho, atributos, fonteLbl, r.link);
+    mesclarEvidencias(saida, ev);
   }
 
-  if (tarefa === 'comparar' && lista.length >= 2) {
-    const [a, b] = lista;
-    return [
-      `Comparação montada com dados reais do mapa OpenStreetMap${motivo ? ' (' + motivo + ')' : ''}.`,
-      `Companhia: ${companhia || 'não informada'}.`,
-      '',
-      `1) ${a.nome} (${a.categoria || 'Lugar'})`,
-      `   • Distância: ${formatarKm(a.distanciaKm)} · Endereço: ${campoOuNaoDivulgado(a.endereco)}`,
-      `   • Comodidades confirmadas no mapa: ${a.comodidades && a.comodidades.length ? a.comodidades.join(', ') : 'não divulgado no mapa'}`,
-      `   • Horário: ${campoOuNaoDivulgado(a.horario)} · Preço: não divulgado · Nota: não divulgado`,
-      `   • Telefone: ${campoOuNaoDivulgado(a.telefone)} · Site: ${campoOuNaoDivulgado(a.site)}`,
-      '',
-      `2) ${b.nome} (${b.categoria || 'Lugar'})`,
-      `   • Distância: ${formatarKm(b.distanciaKm)} · Endereço: ${campoOuNaoDivulgado(b.endereco)}`,
-      `   • Comodidades confirmadas no mapa: ${b.comodidades && b.comodidades.length ? b.comodidades.join(', ') : 'não divulgado no mapa'}`,
-      `   • Horário: ${campoOuNaoDivulgado(b.horario)} · Preço: não divulgado · Nota: não divulgado`,
-      `   • Telefone: ${campoOuNaoDivulgado(b.telefone)} · Site: ${campoOuNaoDivulgado(b.site)}`,
-      '',
-      'Veredito objetivo pelos dados reais:',
-      (a.distanciaKm != null && b.distanciaKm != null)
-        ? `   • Mais próximo: ${a.distanciaKm <= b.distanciaKm ? a.nome : b.nome} (${formatarKm(Math.min(a.distanciaKm, b.distanciaKm))}).`
-        : '   • Distância: não divulgado em um ou ambos.',
-      '   • Preço e avaliação: não divulgados no mapa — confirme no site oficial ou telefone antes de escolher.'
-    ].join('\n');
-  }
-
-  if (tarefa === 'trocar') {
-    const escolha = lista[0];
-    if (!escolha) return 'Não há lugares reais suficientes na lista atual para sugerir troca. Faça uma varredura no radar e tente de novo.';
-    return [
-      `Sugestão de troca baseada nos lugares reais do OpenStreetMap${motivo ? ' (' + motivo + ')' : ''}:`,
-      `• Lugar sugerido: ${escolha.nome} (${escolha.categoria || 'Lugar'}) — ${formatarKm(escolha.distanciaKm)}`,
-      `• Endereço: ${campoOuNaoDivulgado(escolha.endereco)}`,
-      `• Horário: ${campoOuNaoDivulgado(escolha.horario)} · Preço: não divulgado · Nota: não divulgado`,
-      `• Motivo: opção real disponível na lista para atender ao pedido "${pedido || 'troca de parada'}".`
-    ].join('\n');
-  }
-
-  if (tarefa === 'livre') {
-    const ent = interpretado || {};
-    const coms = ent.comodidades || [];
-    const linhas = [
-      `Resultado montado diretamente com dados reais do mapa OpenStreetMap${paginasWeb && paginasWeb.length ? ' e fontes web encontradas' : ''}${motivo ? ' (' + motivo + ')' : ''}.`,
-      `Pedido: "${pedido || ''}" · Região: ${destino || 'sua localização'}.`,
-      ''
-    ];
-    if (lista.length) {
-      linhas.push(`Opções reais encontradas no mapa (${lista.length} no total — exibindo as 5 mais relevantes):`);
-      linhas.push('');
-      lista.slice(0, 5).forEach((l, i) => {
-        const conf = (l.comodidades || []).filter(c => coms.includes(c));
-        const naoConf = coms.filter(c => !(l.comodidades || []).includes(c));
-        linhas.push(`${i + 1}. ${l.nome} (${l.categoria || ent.categoria || 'Lugar'}) — ${formatarKm(l.distanciaKm)}`);
-        linhas.push(`   • Endereço: ${campoOuNaoDivulgado(l.endereco)}`);
-        linhas.push(`   • Confirmado (OpenStreetMap): ${l.comodidades && l.comodidades.length ? l.comodidades.join(', ') : 'nenhuma comodidade registrada no mapa'}`);
-        if (coms.length) {
-          linhas.push(`   • Pedido — Confirmado: ${conf.length ? conf.join(', ') : 'nenhum item confirmado no mapa'} | Não confirmado: ${naoConf.length ? naoConf.join(', ') : 'nenhum'}`);
-        }
-        linhas.push(`   • Preço: não divulgado · Nota: não divulgado · Horário: ${campoOuNaoDivulgado(l.horario)}`);
-        linhas.push(`   • Telefone: ${campoOuNaoDivulgado(l.telefone)} · Site: ${campoOuNaoDivulgado(l.site)}`);
-        linhas.push('');
-      });
-    } else {
-      linhas.push('Nenhum lugar desta categoria estava carregado no mapa para esta busca.');
+  // Se ainda faltou confirmar atributo ou preço, abre a 1ª página web relevante
+  const precisaAbrir = ((atributos || []).length && !saida.confirmado.length && !saida.negado.length) || (buscarPreco && !saida.preco);
+  if (precisaAbrir && relevantes[0]) {
+    const html = await baixarTexto(relevantes[0].link, 1900);
+    if (html) {
+      const limpo = limparHtml(html);
+      if (mencionaLugar(limpo.slice(0, 8000), lugar.nome)) {
+        const fonteLbl = 'Página pública (' + dominioDe(relevantes[0].link) + ')';
+        const evPag = Core.analisarEvidenciaTexto(limpo, atributos, fonteLbl, relevantes[0].link);
+        mesclarEvidencias(saida, evPag);
+      }
     }
-    if (paginasWeb && paginasWeb.length) {
-      linhas.push('Fontes públicas encontradas na web para conferir:');
-      paginasWeb.slice(0, 4).forEach((r, i) => {
-        linhas.push(`• ${i + 1}. ${r.titulo} (${dominioDe(r.link)}) — ${r.link}`);
+  }
+  return saida;
+}
+
+function gerarConsultas(pedido, interpretado, destino) {
+  const ent = interpretado || {};
+  const catMap = {
+    comer: 'restaurante',
+    motel: 'motel',
+    hotel: 'hotel',
+    pousada: 'pousada',
+    bares: 'bar',
+    balada: 'balada',
+    shows: 'show teatro',
+    comprar: 'loja',
+    lazer: 'parque lazer',
+    turistico: 'ponto turístico'
+  };
+  const categoria = catMap[ent.categoria] || ent.categoria || '';
+  const comodidades = ent.comodidades || [];
+  const sinonimos = comodidades.flatMap(c => Core.sinonimosDoAtributo(c).slice(0, 2));
+  const regiao = String(destino || '').replace(/,?\s*(brasil)$/i, '').trim();
+  const consultas = [];
+  if (categoria && comodidades.length) {
+    consultas.push(`${categoria} com ${comodidades.join(' ')} ${regiao}`.trim());
+    consultas.push(`${categoria} ${sinonimos.slice(0, 3).join(' ')} avaliações ${regiao}`.trim());
+  } else if (pedido) {
+    consultas.push(`${pedido} ${regiao}`.trim().slice(0, 140));
+  }
+  if (categoria === 'motel') {
+    consultas.push(`guia de motéis ${regiao} ${comodidades.join(' ')} suítes`.trim());
+  } else if (categoria && regiao) {
+    consultas.push(`melhores ${categoria}s ${comodidades.join(' ')} ${regiao} avaliações`.trim());
+  }
+  return [...new Set(consultas.filter(Boolean))].slice(0, 3);
+}
+
+async function investigarLugarCompleto(lugar, destino, atributos, opcoes = {}) {
+  const attrs = Array.isArray(atributos) ? atributos : [];
+  const ev = {
+    nome: lugar.nome,
+    categoria: lugar.categoria || '',
+    distanciaKm: lugar.distanciaKm != null ? Number(lugar.distanciaKm) : null,
+    endereco: Core.campoOuNaoDivulgado(lugar.endereco),
+    horario: Core.campoOuNaoDivulgado(lugar.horario),
+    horarioStatus: Core.avaliarHorarioOSM(lugar.horario),
+    telefone: Core.campoOuNaoDivulgado(lugar.telefone),
+    site: Core.campoOuNaoDivulgado(lugar.site),
+    confirmado: [],
+    negado: [],
+    naoDivulgado: [],
+    preco: null,
+    promo: null,
+    nota: null,
+    resumoSite: '',
+    fontesConsultadas: []
+  };
+
+  // 1) Evidências já registradas no OpenStreetMap
+  const osmComs = (lugar.comodidades || []).map(Core.normalizarTexto);
+  for (const attr of attrs) {
+    if (osmComs.includes(Core.normalizarTexto(attr))) {
+      ev.confirmado.push({
+        atributo: attr,
+        fonte: 'Mapa OpenStreetMap',
+        url: '',
+        trecho: `Registrado no OpenStreetMap: ${attr}`
       });
-      linhas.push('');
     }
-    linhas.push(coms.length
-      ? `Dica prática: ao ligar ou abrir o site, pergunte diretamente se há "${coms.join(', ')}", valor atual e disponibilidade.`
-      : 'Dica prática: confirme preço, nota e horário direto com o estabelecimento — nada aqui foi inventado.');
-    return linhas.join('\n').trim();
   }
 
-  // Roteiro (padrão)
+  // 2) Inspeção real do site oficial (home + até 2 subpáginas como /suites, /cardapio, /estrutura)
+  if (lugar.site && lugar.site !== 'não divulgado') {
+    const siteRes = await inspecionarSiteOficial(lugar.site, attrs);
+    ev.resumoSite = siteRes.resumoTexto;
+    mesclarEvidencias(ev, siteRes);
+    siteRes.paginasLidas.forEach(u => {
+      ev.fontesConsultadas.push({ titulo: 'Site oficial', url: u, dominio: dominioDe(u) });
+    });
+  }
+
+  // 3) Busca ativa em páginas/avaliações públicas da web se faltou confirmar algo ou se pediu preço
+  const faltamAttrs = attrs.filter(a =>
+    !ev.confirmado.some(c => Core.normalizarTexto(c.atributo) === Core.normalizarTexto(a)) &&
+    !ev.negado.some(n => Core.normalizarTexto(n.atributo) === Core.normalizarTexto(a))
+  );
+  if (opcoes.buscarWeb !== false && (faltamAttrs.length > 0 || (opcoes.buscarPreco && !ev.preco))) {
+    const webRes = await buscarEvidenciaWebParaLugar(lugar, destino, faltamAttrs.length ? faltamAttrs : attrs, !!opcoes.buscarPreco);
+    mesclarEvidencias(ev, webRes);
+    webRes.fontesConsultadas.forEach(f => {
+      if (!ev.fontesConsultadas.some(x => x.url === f.url)) ev.fontesConsultadas.push(f);
+    });
+  }
+
+  // 4) Marca explicitamente o que permaneceu não divulgado
+  ev.naoDivulgado = attrs.filter(a =>
+    !ev.confirmado.some(c => Core.normalizarTexto(c.atributo) === Core.normalizarTexto(a)) &&
+    !ev.negado.some(n => Core.normalizarTexto(n.atributo) === Core.normalizarTexto(a))
+  );
+
+  return ev;
+}
+
+function formatarFichaParaPrompt(ev, i) {
+  const confTxt = ev.confirmado.length
+    ? ev.confirmado.map(c => `${c.atributo} [fonte: ${c.fonte}${c.url ? ' ' + c.url : ''}]`).join('; ')
+    : 'nenhum atributo pedido confirmado';
+  const negTxt = ev.negado.length
+    ? ev.negado.map(n => `NÃO TEM ${n.atributo} [fonte: ${n.fonte}${n.url ? ' ' + n.url : ''}]`).join('; ')
+    : 'nenhuma negação registrada';
+  const naoDivTxt = ev.naoDivulgado.length ? ev.naoDivulgado.join(', ') : 'nenhum';
+  return `${i + 1}. ${ev.nome} | ${ev.categoria} | ${ev.endereco} | ${Core.formatarKm(ev.distanciaKm)} | ` +
+    `horário: ${ev.horarioStatus.rotulo} (${ev.horario}) | telefone: ${ev.telefone} | site: ${ev.site} | ` +
+    `CONFIRMADO: ${confTxt} | NEGADO: ${negTxt} | NÃO DIVULGADO: ${naoDivTxt} | ` +
+    `preço divulgado: ${ev.preco ? `${ev.preco.texto} (${ev.preco.fonte})` : 'não divulgado'} | ` +
+    `promoção divulgada: ${ev.promo ? `${ev.promo.texto} (${ev.promo.fonte})` : 'não divulgada'} | ` +
+    `nota divulgada: ${ev.nota ? `${ev.nota.texto} (${ev.nota.fonte})` : 'não divulgada'}` +
+    (ev.resumoSite ? ` | trechos do site oficial: "${ev.resumoSite.slice(0, 900)}"` : '');
+}
+
+function montarTextoEvidenciasLivre({ pedido, interpretado, destino, evidencias, paginasWeb, limiteKm, raioUsadoKm, raiosConsultados, sitesVerificados, semOrigemUsuario, motivo }) {
+  const ent = interpretado || {};
+  const attrs = ent.comodidades || [];
+  const linhas = [];
+
+  if (motivo) {
+    linhas.push(`Verificação real em sites oficiais, OpenStreetMap e fontes públicas da web (${motivo}).`);
+  }
+  const raiosTxt = Array.isArray(raiosConsultados) && raiosConsultados.length > 1
+    ? ` · Ampliação progressiva: ${raiosConsultados.map(r => r + ' km').join(' → ')}`
+    : (raioUsadoKm ? ` · Raio consultado: até ${Core.formatarKm(raioUsadoKm)}` : '');
+  linhas.push(`Pedido: "${pedido || ''}" · Região: ${destino || 'referência Brasil'}${limiteKm ? ` · Limite respeitado: até ${Core.formatarKm(limiteKm)}` : raiosTxt}.`);
+  if (semOrigemUsuario) {
+    linhas.push('ℹ️ Nenhuma cidade foi digitada e a localização não foi liberada — exibindo lugares reais verificados como referência (digite sua cidade ou bairro em "Sua cidade ou bairro" para calcular distâncias exatas perto de você).');
+  }
+  if (Array.isArray(sitesVerificados) && sitesVerificados.length) {
+    linhas.push(`Sites oficiais conferidos nesta busca (${sitesVerificados.length}): ${sitesVerificados.slice(0, 8).join(', ')}.`);
+  }
+  linhas.push('');
+
+  const comConfirmacao = (evidencias || []).filter(e => e.confirmado.length > 0);
+  const ordenados = [...(evidencias || [])].sort((a, b) =>
+    (b.confirmado.length - a.confirmado.length) ||
+    (a.negado.length - b.negado.length) ||
+    ((a.distanciaKm ?? 999) - (b.distanciaKm ?? 999))
+  );
+
+  if (limiteKm && attrs.length && comConfirmacao.length === 0) {
+    linhas.push(`⚠️ Dentro do limite pedido de até ${Core.formatarKm(limiteKm)}, nenhum lugar confirmou "${attrs.join(', ')}" nas fontes consultadas (mapa, sites oficiais e web).`);
+    linhas.push('Você pode tocar no botão "Ampliar raio" abaixo para a IA procurar além desse limite.');
+    linhas.push('');
+  }
+
+  if (ordenados.length) {
+    linhas.push(comConfirmacao.length
+      ? `✅ Encontrei ${comConfirmacao.length} lugar(es) com confirmação em fonte real (de ${ordenados.length} analisados):`
+      : `📋 Analisei ${ordenados.length} lugar(es) reais na região (confira o que foi divulgado e o que precisa confirmar no local):`);
+    linhas.push('');
+    ordenados.slice(0, 6).forEach((ev, idx) => {
+      linhas.push(`${idx + 1}. ${ev.nome} (${ev.categoria || 'Lugar'}) — ${semOrigemUsuario ? 'distância depende da sua cidade' : Core.formatarKm(ev.distanciaKm)}`);
+      linhas.push(`   • Endereço: ${ev.endereco} · Horário: ${ev.horarioStatus.rotulo}${ev.horario !== 'não divulgado' ? ' (' + ev.horario + ')' : ''}`);
+      if (ev.confirmado.length) {
+        linhas.push(`   • Confirmado: ${ev.confirmado.map(c => `${c.atributo} — fonte: ${c.fonte}${c.url ? ' (' + c.url + ')' : ''}`).join('; ')}`);
+      }
+      if (ev.negado.length) {
+        linhas.push(`   • Não possui (confirmado): ${ev.negado.map(n => `${n.atributo} — fonte: ${n.fonte}${n.url ? ' (' + n.url + ')' : ''}`).join('; ')}`);
+      }
+      if (ev.naoDivulgado.length) {
+        linhas.push(`   • Não divulgado: ${ev.naoDivulgado.join(', ')}`);
+      }
+      linhas.push(`   • Preço: ${ev.preco ? `${ev.preco.texto} (fonte: ${ev.preco.fonte})` : 'não divulgado'} · Nota: ${ev.nota ? `${ev.nota.texto} (fonte: ${ev.nota.fonte})` : 'não divulgado'}`);
+      if (ev.promo) {
+        linhas.push(`   • Promoção divulgada: ${ev.promo.texto} (fonte: ${ev.promo.fonte})`);
+      }
+      linhas.push(`   • Telefone: ${ev.telefone} · Site: ${ev.site}`);
+      linhas.push('');
+    });
+  } else {
+    linhas.push(limiteKm
+      ? `Nenhum lugar desta categoria foi localizado dentro de ${Core.formatarKm(limiteKm)}.`
+      : `Nenhum lugar desta categoria confirmou o pedido até ${Core.formatarKm(raioUsadoKm || 100)} nas fontes consultadas agora.`);
+    linhas.push('');
+  }
+
+  // Fontes web extras com evidência confirmada (útil quando a região tem cobertura parcial no OSM)
+  const webComEv = (paginasWeb || []).filter(p => p.evidencia && (p.evidencia.confirmado.length || p.evidencia.preco || p.evidencia.nota));
+  const listaWebMostrar = webComEv.length ? webComEv : (paginasWeb || []);
+  if (listaWebMostrar.length) {
+    linhas.push('Fontes públicas na web consultadas para este pedido:');
+    listaWebMostrar.slice(0, 5).forEach((p, idx) => {
+      const detalhes = [];
+      if (p.evidencia && p.evidencia.confirmado.length) {
+        detalhes.push('menciona: ' + p.evidencia.confirmado.map(c => c.atributo).join(', '));
+      }
+      if (p.evidencia && p.evidencia.preco) detalhes.push('preço: ' + p.evidencia.preco.texto);
+      if (p.evidencia && p.evidencia.nota) detalhes.push('nota: ' + p.evidencia.nota.texto);
+      linhas.push(`• ${idx + 1}. ${p.titulo} (${dominioDe(p.link)})${detalhes.length ? ' — ' + detalhes.join(' · ') : ''} — ${p.link}`);
+    });
+    linhas.push('');
+  }
+
+  linhas.push('Transparência: só marcamos como confirmado o que aparece no site oficial, OpenStreetMap ou fonte pública citada; todo o resto fica como "não divulgado".');
+  return linhas.join('\n').trim();
+}
+
+function montarTextoComparacao(evidencias, companhia, motivo) {
   const linhas = [
-    `Roteiro montado com os lugares reais achados no OpenStreetMap${motivo ? ' (' + motivo + ')' : ''}.`,
-    `Destino: ${destino || 'sua região'} · Clima: ${clima || 'livre'} · Companhia: ${companhia || 'não informada'}.`,
+    `Comparação lado a lado de ${evidencias.length} lugares reais${motivo ? ' (' + motivo + ')' : ''}.`,
+    `Companhia: ${companhia || 'não informada'}.`,
     ''
   ];
-  if (!lista.length) {
-    linhas.push('Nenhum lugar real foi carregado para montar o roteiro agora. Digite a cidade no radar, faça uma varredura e tente novamente.');
-    return linhas.join('\n');
-  }
-  const porCat = new Map();
-  for (const l of lista) {
-    const k = l.categoriaId || l.categoria || 'geral';
-    if (!porCat.has(k)) porCat.set(k, []);
-    porCat.get(k).push(l);
-  }
-  const escolhidos = [];
-  const cats = [...porCat.keys()];
-  let rodada = 0;
-  while (escolhidos.length < Math.min(5, lista.length) && rodada < 5) {
-    for (const c of cats) {
-      const arr = porCat.get(c);
-      if (arr[rodada] && escolhidos.length < 5) escolhidos.push(arr[rodada]);
+  evidencias.forEach((ev, idx) => {
+    linhas.push(`${idx + 1}) ${ev.nome} (${ev.categoria || 'Lugar'}) — ${Core.formatarKm(ev.distanciaKm)}`);
+    linhas.push(`   • Endereço: ${ev.endereco}`);
+    linhas.push(`   • Horário: ${ev.horarioStatus.rotulo}${ev.horario !== 'não divulgado' ? ' (' + ev.horario + ')' : ''}`);
+    linhas.push(`   • Preço: ${ev.preco ? `${ev.preco.texto} (fonte: ${ev.preco.fonte})` : 'não divulgado'}`);
+    linhas.push(`   • Nota/Avaliação: ${ev.nota ? `${ev.nota.texto} (fonte: ${ev.nota.fonte})` : 'não divulgado'}`);
+    linhas.push(`   • Confirmado: ${ev.confirmado.length ? ev.confirmado.map(c => `${c.atributo} (${c.fonte})`).join(', ') : 'nenhuma comodidade específica divulgada'}`);
+    if (ev.negado.length) {
+      linhas.push(`   • Não possui: ${ev.negado.map(n => `${n.atributo} (${n.fonte})`).join(', ')}`);
     }
-    rodada++;
-  }
-  const rotulos = ['Parada 1 (Abertura)', 'Parada 2 (Principal)', 'Parada 3 (Pausa / passeio)', 'Parada 4 (Fim de tarde / noite)', 'Parada 5 (Encerramento)'];
-  escolhidos.forEach((l, i) => {
-    linhas.push(`${rotulos[i] || ('Parada ' + (i + 1))}: ${l.nome} (${l.categoria || 'Lugar'})`);
-    linhas.push(`   • Distância: ${formatarKm(l.distanciaKm)} · Endereço: ${campoOuNaoDivulgado(l.endereco)}`);
-    linhas.push(`   • Horário: ${campoOuNaoDivulgado(l.horario)} · Preço: não divulgado · Nota: não divulgado`);
-    if (l.telefone || l.site) {
-      linhas.push(`   • Telefone: ${campoOuNaoDivulgado(l.telefone)} · Site: ${campoOuNaoDivulgado(l.site)}`);
-    }
+    linhas.push(`   • Telefone: ${ev.telefone} · Site: ${ev.site}`);
     linhas.push('');
   });
-  linhas.push('Dica prática: confirme horário e valores direto com cada local antes de sair — todos os nomes e endereços acima são reais do OpenStreetMap.');
+  const comDist = evidencias.filter(e => e.distanciaKm != null).sort((a, b) => a.distanciaKm - b.distanciaKm);
+  const comPreco = evidencias.filter(e => e.preco).sort((a, b) => a.preco.valor - b.preco.valor);
+  const comNota = evidencias.filter(e => e.nota).sort((a, b) => b.nota.valor - a.nota.valor);
+  linhas.push('Veredito objetivo pelas fontes reais:');
+  if (comDist.length) linhas.push(`• Mais próximo: ${comDist[0].nome} (${Core.formatarKm(comDist[0].distanciaKm)}).`);
+  if (comPreco.length) linhas.push(`• Menor preço divulgado: ${comPreco[0].nome} (${comPreco[0].preco.texto}, fonte: ${comPreco[0].preco.fonte}).`);
+  else linhas.push('• Preço: não divulgado nas fontes consultadas — confirmar no site/telefone.');
+  if (comNota.length) linhas.push(`• Melhor nota divulgada: ${comNota[0].nome} (${comNota[0].nota.texto}, fonte: ${comNota[0].nota.fonte}).`);
+  else linhas.push('• Nota/avaliação: não divulgada nas fontes consultadas.');
   return linhas.join('\n').trim();
+}
+
+function montarFallbackConcierge({ pedido, destino, lugares, evidencias, memoriaUsuario, paradasSugeridas, orcamentoInfo, substitutoInfo }) {
+  const linhas = [];
+  const mem = memoriaUsuario || {};
+  if (substitutoInfo && substitutoInfo.novo) {
+    linhas.push(`🔄 Troca automática de parada pronta!`);
+    if (substitutoInfo.anterior) {
+      linhas.push(`• Parada substituída: ${substitutoInfo.anterior.nome} (motivo: ${substitutoInfo.motivo || 'fechada/indisponível'}).`);
+    }
+    linhas.push(`• Nova opção real: ${substitutoInfo.novo.nome} (${substitutoInfo.novo.categoria || 'Lugar'}) — ${Core.formatarKm(substitutoInfo.novo.distanciaKm)}`);
+    linhas.push(`• Horário: ${substitutoInfo.statusNovo.rotulo}${substitutoInfo.novo.horario !== 'não divulgado' ? ' (' + substitutoInfo.novo.horario + ')' : ''}`);
+    linhas.push(`• Endereço: ${Core.campoOuNaoDivulgado(substitutoInfo.novo.endereco)}`);
+    linhas.push(`• Preço: não divulgado · Nota: não divulgado (confirme no site ou telefone antes de ir).`);
+    return linhas.join('\n');
+  }
+
+  if (orcamentoInfo) {
+    linhas.push(`🥂 Plano da noite em ${destino || 'sua região'} — Orçamento alvo: R$ ${orcamentoInfo.orcamentoAlvo}`);
+    if (mem.atributos && mem.atributos.length) {
+      linhas.push(`(Considerando suas preferências salvas neste aparelho: ${mem.atributos.join(', ')})`);
+    }
+    linhas.push('');
+    if (orcamentoInfo.jantar.lugar) {
+      const j = orcamentoInfo.jantar.lugar;
+      const stJ = Core.avaliarHorarioOSM(j.horario);
+      linhas.push(`1) Jantar: ${j.nome} — ${Core.formatarKm(j.distanciaKm)} · ${stJ.rotulo}`);
+      linhas.push(`   • Preço: ${orcamentoInfo.jantar.precoDivulgado ? `${orcamentoInfo.jantar.precoDivulgado.texto} (fonte: ${orcamentoInfo.jantar.precoDivulgado.fonte})` : 'não divulgado (confirmar no local)'}`);
+      linhas.push(`   • Endereço: ${Core.campoOuNaoDivulgado(j.endereco)}`);
+    } else {
+      linhas.push('1) Jantar: nenhum restaurante carregado nesta região agora.');
+    }
+    linhas.push('');
+    if (orcamentoInfo.motel.lugar) {
+      const m = orcamentoInfo.motel.lugar;
+      const stM = Core.avaliarHorarioOSM(m.horario);
+      linhas.push(`2) Motel / descanso: ${m.nome} — ${Core.formatarKm(m.distanciaKm)} · ${stM.rotulo}`);
+      linhas.push(`   • Preço: ${orcamentoInfo.motel.precoDivulgado ? `${orcamentoInfo.motel.precoDivulgado.texto} (fonte: ${orcamentoInfo.motel.precoDivulgado.fonte})` : 'não divulgado (confirmar no local)'}`);
+      linhas.push(`   • Endereço: ${Core.campoOuNaoDivulgado(m.endereco)}`);
+    } else {
+      linhas.push('2) Motel / descanso: nenhum motel carregado nesta região agora.');
+    }
+    linhas.push('');
+    linhas.push(`3) Transporte (ESTIMATIVA): ${orcamentoInfo.transporte.rotulo}`);
+    linhas.push('');
+    if (orcamentoInfo.faltamDivulgar.length) {
+      linhas.push(`Resumo honesto do orçamento (R$ ${orcamentoInfo.orcamentoAlvo}):`);
+      linhas.push(`• Valores divulgados encontrados: R$ ${orcamentoInfo.totalDivulgado.toFixed(0)} + transporte estimado (~R$ ${orcamentoInfo.transporte.medio || 0}).`);
+      linhas.push(`• Faltam divulgar preço oficial: ${orcamentoInfo.faltamDivulgar.join(' e ')}.`);
+      linhas.push(`• Saldo estimado para cobrir o que não tem preço divulgado: cerca de R$ ${Math.max(0, Math.round(orcamentoInfo.saldoParaFaltantes))}.`);
+    } else {
+      linhas.push(`Total com preços divulgados + transporte estimado: ~R$ ${Math.round(orcamentoInfo.totalComTransporteEstimado)} (${orcamentoInfo.dentroDoOrcamento ? 'dentro' : 'acima'} do orçamento de R$ ${orcamentoInfo.orcamentoAlvo}).`);
+    }
+    linhas.push('');
+    linhas.push('Se alguma parada estiver fechada ou lotada, toque em "Fechou/Lotou — trocar" que eu substituo na hora.');
+    return linhas.join('\n');
+  }
+
+  linhas.push(`🤖 Concierge Radar PVSR — "${pedido || ''}" (${destino || 'sua região'})`);
+  if (mem.atributos && mem.atributos.length) {
+    linhas.push(`Preferências salvas no aparelho levadas em conta: ${mem.atributos.join(', ')}.`);
+  }
+  linhas.push('');
+  const lista = (paradasSugeridas && paradasSugeridas.length ? paradasSugeridas : (lugares || []).slice(0, 4));
+  if (!lista.length) {
+    linhas.push('Ainda não tenho lugares reais carregados nessa região. Digite sua cidade no radar ou toque em "Perto agora" que eu monto na hora.');
+    return linhas.join('\n');
+  }
+  lista.forEach((l, idx) => {
+    const st = Core.avaliarHorarioOSM(l.horario);
+    const ev = (evidencias || []).find(e => Core.normalizarTexto(e.nome) === Core.normalizarTexto(l.nome));
+    linhas.push(`${idx + 1}. ${l.nome} (${l.categoria || 'Lugar'}) — ${Core.formatarKm(l.distanciaKm)} · ${st.rotulo}`);
+    linhas.push(`   • Endereço: ${Core.campoOuNaoDivulgado(l.endereco)}`);
+    if (ev && ev.confirmado.length) {
+      linhas.push(`   • Confirmado: ${ev.confirmado.map(c => `${c.atributo} (${c.fonte})`).join(', ')}`);
+    }
+    linhas.push(`   • Preço: ${ev && ev.preco ? `${ev.preco.texto} (${ev.preco.fonte})` : 'não divulgado'} · Nota: ${ev && ev.nota ? `${ev.nota.texto} (${ev.nota.fonte})` : 'não divulgado'}`);
+  });
+  linhas.push('');
+  linhas.push('Quer trocar alguma parada, filtrar por orçamento ou ajustar se algum lugar fechou? É só pedir por texto ou voz.');
+  return linhas.join('\n');
 }
 
 /* ===== IA em fluxo: Gemini (stream) com fallback Groq (stream) ===== */
@@ -499,12 +1090,11 @@ async function chamarGemini(chave, prompt, maxTokens, aoParcial, falhas, prazoRe
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { maxOutputTokens: maxTokens, temperature: 0.4 }
+            generationConfig: { maxOutputTokens: maxTokens, temperature: 0.35 }
           })
         });
         if (!r.ok || !r.body) {
           falhas.push('Gemini ' + modelo + ' respondeu ' + r.status);
-          // 404/400/401/403 não resolve com retry no mesmo modelo
           if ([400, 401, 403, 404].includes(r.status)) break;
           if (tentativa === 0 && prazoRestante() > 4000) { await esperar(450); continue; }
           break;
@@ -532,7 +1122,7 @@ async function chamarGroqUm(modeloGroq, chave, prompt, maxTokens, aoParcial, fal
       method: 'POST', signal: ctrl.signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chave}` },
       body: JSON.stringify({
-        model: modeloGroq, stream: true, max_tokens: maxTokens, temperature: 0.4,
+        model: modeloGroq, stream: true, max_tokens: maxTokens, temperature: 0.35,
         messages: [{ role: 'user', content: prompt }]
       })
     });
@@ -559,13 +1149,22 @@ async function chamarGroq(chave, prompt, maxTokens, aoParcial, falhas, prazoRest
 async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ erro: 'Use POST' });
   const inicioReq = Date.now();
-  const prazoRestante = () => Math.max(0, 26000 - (Date.now() - inicioReq));
+  const prazoRestante = () => Math.max(0, 42000 - (Date.now() - inicioReq));
 
   const corpo = req.body || {};
-  const { tarefa, destino, clima, companhia, lugares, pedido, interpretado, lugar, stream } = corpo;
-  const querMotel = ehPedidoMotel(pedido, interpretado) || (lugar && ehPedidoMotel(pedido, { categoria: lugar.categoriaId }));
-  const listaBase = filtrarPorTipoPedido(pedido, interpretado, lugares || []).slice(0, 30);
-  const lugarSeguro = (lugar && (!querMotel || ehMotelEstrito(lugar))) ? lugar : null;
+  const {
+    tarefa, destino, cidade, clima, companhia, lugares, pedido, interpretado,
+    lugar, stream, limiteKm, raioUsadoKm, memoriaUsuario, historicoChat,
+    orcamentoAlvo, paradasAtuais, origem
+  } = corpo;
+
+  const querMotel = Core.ehPedidoMotel(pedido, interpretado && interpretado.categoria) ||
+    (lugar && Core.ehPedidoMotel(pedido, lugar.categoriaId));
+  const listaBruta = Array.isArray(lugares) ? lugares : [];
+  const listaBase = (tarefa === 'verificar_preco' || tarefa === 'concierge' || tarefa === 'comparar')
+    ? listaBruta.slice(0, 30)
+    : Core.filtrarLugaresPorCategoria(listaBruta, interpretado && interpretado.categoria, pedido).slice(0, 30);
+  const lugarSeguro = (lugar && (!querMotel || Core.ehMotelEstrito(lugar))) ? lugar : null;
   const querFluxo = stream === true;
 
   if (querFluxo) {
@@ -588,29 +1187,53 @@ async function handler(req, res) {
     }
   };
 
+  let evidenciasColetadas = [];
   let paginasWebColetadas = [];
-  const entregarContingencia = (motivo, detalheFalha, semChave) => {
-    const textoFallback = montarFallbackServidor({
-      tarefa, destino, clima, companhia, pedido, interpretado,
-      lugar: lugarSeguro || lugar, lugares: listaBase, paginasWeb: paginasWebColetadas, motivo
-    });
-    return terminar({
-      fonte: 'OpenStreetMap (dados reais do mapa)',
-      contingencia: true,
-      semChave: !!semChave,
-      detalheFalha: detalheFalha || '',
-      texto: textoFallback
-    });
-  };
+  let paradasSugeridas = [];
+  let orcamentoInfo = null;
+  let substitutoInfo = null;
+  let origemResolvida = (origem && origem.lat != null && origem.lon != null) ? origem : null;
+  let lugaresDescobertos = [];
+  let raioFinalKm = Number(limiteKm) > 0 ? Number(limiteKm) : (Number(raioUsadoKm) || 12);
+  let raiosConsultados = [];
+  let sitesVerificados = [];
+  let destinoEfetivo = String(destino || cidade || '').trim();
+  let semOrigemUsuario = false;
 
   try {
+    // 1) TAREFA DEDICADA: verificar preços e promoções divulgados (Favoritos & Modo Casal)
+    if (tarefa === 'verificar_preco') {
+      const alvos = listaBase.slice(0, 6);
+      etapa('site', `Conferindo sites oficiais e fontes públicas de ${alvos.length} lugar(es) para preços/promoções divulgados…`);
+      const verificacoes = await Promise.all(alvos.map(l =>
+        investigarLugarCompleto(l, destino, [], { buscarWeb: true, buscarPreco: true })
+      ));
+      const comPreco = verificacoes.filter(v => v.preco || v.promo);
+      const texto = comPreco.length
+        ? comPreco.map(v =>
+            `• ${v.nome}: ${v.preco ? v.preco.texto + ' (fonte: ' + v.preco.fonte + ')' : ''}` +
+            `${v.promo ? ' · Promoção: ' + v.promo.texto + ' (fonte: ' + v.promo.fonte + ')' : ''}`
+          ).join('\n')
+        : 'Nenhum preço ou promoção foi encontrado divulgado nas fontes oficiais/públicas consultadas agora — nenhum alerta inventado.';
+      return terminar({
+        fonte: 'Sites oficiais + Web pública',
+        contingencia: false,
+        texto,
+        verificacoes
+      });
+    }
+
     const chaveResposta = JSON.stringify({
-      tarefa, destino, clima, companhia, pedido, interpretado,
+      tarefa, destino, cidade,
+      origem: origemResolvida ? [Number(origemResolvida.lat).toFixed(3), Number(origemResolvida.lon).toFixed(3)] : null,
+      clima, companhia, pedido, interpretado, limiteKm, raioUsadoKm,
+      orcamentoAlvo,
+      memoria: memoriaUsuario ? { a: memoriaUsuario.atributos, o: memoriaUsuario.orcamento } : null,
       lugar: lugarSeguro ? lugarSeguro.nome : null,
-      lugares: listaBase.map(l => l.nome)
+      lugares: listaBase.slice(0, 12).map(l => l.nome)
     });
     const guardada = cacheResposta.get(chaveResposta);
-    if (guardada && Date.now() - guardada.t < TTL) {
+    if (guardada && Date.now() - guardada.t < TTL && tarefa !== 'concierge') {
       etapa('montando', 'Resposta igual guardada da última procura — usando na hora.');
       return terminar({ ...guardada.resultado, cache: true });
     }
@@ -619,113 +1242,391 @@ async function handler(req, res) {
       ? '\nREGRA ABSOLUTA DE MOTEL: o pedido é SOMENTE para MOTEL. NUNCA recomende, mencione ou compare hotel, hostel, pousada, guest house, apartamento, flat ou resort.'
       : '';
 
-    let prompt;
+    let prompt = '';
     let maxTokens = 2000;
 
     if (tarefa === 'ideias' && (lugarSeguro || lugar)) {
       const alvo = lugarSeguro || lugar;
       maxTokens = 1800;
-      etapa('conferindo', 'Conferindo o site oficial de ' + alvo.nome + ' e o que o mapa registra…');
-      const ficha = await fichaComEvidencia(alvo, 0);
+      etapa('conferindo', 'Abrindo o site oficial de ' + alvo.nome + ' e conferindo o que o mapa registra…');
+      const ev = await investigarLugarCompleto(alvo, destino, [], { buscarWeb: true, buscarPreco: true });
+      evidenciasColetadas = [ev];
       prompt = `Você é a IA do Radar PVSR. A pessoa perguntou: "${pedido || 'o que posso fazer de diferente aqui?'}"
-Companhia: ${companhia || 'não dita'}. Lugar (real, achado no OpenStreetMap):
-${ficha}
+Companhia: ${companhia || 'não dita'}. Lugar real conferido:
+${formatarFichaParaPrompt(ev, 0)}
 
-Responda em pt-BR, direto e claro, em duas partes (sem cortar o texto no final):
-1) "O que o lugar confirma oferecer:" — só comodidades/serviços que estejam no mapa ou nos trechos do site oficial acima, citando a fonte. Sinônimos valem: hidro = hidromassagem/jacuzzi/ofurô/spa privativo; cascata = queda d'água. Se nada foi confirmado, diga isso claramente.
-2) "Ideias pra fazer diferente:" — 4 a 6 ideias criativas e respeitosas para aproveitar o lugar (com a companhia citada), cada uma marcada como ideia. Ideia que dependa de comodidade NÃO confirmada deve dizer "se tiver X (não confirmado)".
-REGRAS DURAS: nunca invente comodidade, preço, nota, foto ou horário do lugar; quando não divulgado, diga "não divulgado".${regraMotel}`;
+Responda em pt-BR, direto e claro, em duas partes (sem cortar):
+1) "O que o lugar confirma oferecer:" — só comodidades/preços/serviços presentes na ficha acima, citando a fonte exata. Se nada foi confirmado, diga claramente.
+2) "Ideias pra fazer diferente:" — 4 a 6 ideias criativas e respeitosas, cada uma marcada como ideia. Se depender de algo não confirmado, diga "se tiver X (não confirmado)".
+REGRAS DURAS: nunca invente comodidade, preço, nota ou horário; quando ausente diga "não divulgado".${regraMotel}`;
     } else if (tarefa === 'comparar' && listaBase.length >= 2) {
-      maxTokens = 2000;
-      etapa('conferindo', 'Conferindo o site oficial dos dois lugares ao mesmo tempo…');
-      const fichas = await Promise.all(listaBase.slice(0, 2).map((l, i) => fichaComEvidencia(l, i)));
-      prompt = `Você é a IA do Radar PVSR. Compare estes dois lugares reais lado a lado, em pt-BR direto e completo (sem cortar no meio). Companhia: ${companhia || 'não dita'}.
-${fichas.join('\n')}
+      const sel = listaBase.slice(0, 3);
+      maxTokens = 2200;
+      etapa('conferindo', `Abrindo sites oficiais e fontes públicas dos ${sel.length} lugares ao mesmo tempo…`);
+      const attrsPedido = Core.interpretarLivre(pedido || '', null).comodidades;
+      evidenciasColetadas = await Promise.all(sel.map(l =>
+        investigarLugarCompleto(l, destino, attrsPedido, { buscarWeb: true, buscarPreco: true })
+      ));
+      const fichas = evidenciasColetadas.map((ev, i) => formatarFichaParaPrompt(ev, i)).join('\n');
+      prompt = `Você é a IA do Radar PVSR. Compare estes ${sel.length} lugares reais lado a lado, em pt-BR claro e objetivo (sem cortar). Companhia: ${companhia || 'não dita'}.
+${fichas}
 
-Monte a comparação item a item: distância, comodidades confirmadas (citando fonte: mapa ou site oficial; sinônimos valem: hidro = hidromassagem/jacuzzi/ofurô/spa), preço, nota/avaliação, horário, telefone/site — e para quem cada um serve melhor. Feche com um veredito claro de qual escolher conforme o que a pessoa procura.
-REGRAS DURAS: preço, nota, foto e horário só se estiverem nas fichas/trechos acima; senão escreva "não divulgado" para aquele lugar. Nunca invente comodidade nem avaliação.${regraMotel}`;
+Monte a comparação item a item: distância, horário/status, comodidades confirmadas (citando a fonte), o que não tem (se houver negação), preço divulgado, nota divulgada, contato — e feche com um veredito claro de qual escolher conforme o perfil de quem vai.
+REGRAS DURAS: preço, nota, comodidade e horário só se estiverem nas fichas acima; senão escreva "não divulgado". Nunca invente.${regraMotel}`;
     } else if (tarefa === 'livre') {
       maxTokens = 2600;
-      const candidatos = listaBase.slice(0, 10);
-      const consultas = gerarConsultas(pedido, interpretado, destino);
-      etapa('web', 'Procurando na web: "' + (consultas[0] || pedido) + '" + sites oficiais, guias e avaliações…');
+      const ent = interpretado || Core.interpretarLivre(pedido || '', null);
+      const catId = ent.categoria || 'comer';
+      const catInfo = CATS_SERVER[catId] || CATS_SERVER.comer;
+      const attrs = Array.isArray(ent.comodidades) ? ent.comodidades : [];
+      const limKmNum = Number(limiteKm) > 0 ? Number(limiteKm) : null;
+      const raiosPlano = Core.planejarRaiosBusca(limKmNum, catId);
 
-      const [resultadosWebBrutos, trechos] = await Promise.all([
-        Promise.all(consultas.map(buscarNaWeb)).then(listas => {
-          const vistos = new Set();
-          const juntos = [];
-          for (const lista of listas) {
-            for (const r of lista) {
-              const chave = r.link.split('?')[0];
-              if (!vistos.has(chave)) { vistos.add(chave); juntos.push(r); }
-            }
+      // 1) Resolve ponto de partida no servidor se o navegador não enviou coordenadas (ex.: cidade digitada sem GPS!)
+      const textoRegiao = String(ent.regiao || cidade || destino || '').trim();
+      if ((!origemResolvida || (textoRegiao && !Core.mesmaRegiao(origemResolvida, textoRegiao))) && textoRegiao && !/^sua\s+localiza/i.test(textoRegiao)) {
+        etapa('buscando', `Geocodificando ponto de partida: ${textoRegiao}…`);
+        const geo = await geocodificarServidor(textoRegiao);
+        if (geo) {
+          origemResolvida = geo;
+          destinoEfetivo = geo.nome || textoRegiao;
+        }
+      }
+      if (!destinoEfetivo && origemResolvida && origemResolvida.nome) {
+        destinoEfetivo = origemResolvida.nome;
+      }
+
+      // Se o usuário não digitou cidade nem liberou localização, usa referência Brasil/SP e avisa com clareza
+      let origemBusca = origemResolvida;
+      if (!origemBusca) {
+        semOrigemUsuario = true;
+        origemBusca = { lat: -23.588, lon: -46.61, nome: 'Grande São Paulo (referência Brasil)', consulta: 'São Paulo' };
+        if (!destinoEfetivo) destinoEfetivo = 'Brasil (sem cidade informada)';
+        etapa('buscando', 'Sem cidade/GPS informado — buscando opções reais em fontes públicas (digite sua cidade para distâncias exatas)…');
+      }
+
+      // 2) Descoberta progressiva no servidor (com limite estrito OU ampliação 12 → 25 → 50 → 100 km!)
+      const poolCandidatos = [...listaBase].filter(l => {
+        if (!limKmNum) return true;
+        return l.distanciaKm == null || Number(l.distanciaKm) <= limKmNum;
+      });
+      const jaInvestigados = new Set();
+      const evidenciasPorNome = new Map();
+      const registrarSiteVerificado = (nomeLugar, dom) => {
+        const rot = `${nomeLugar} (${dom})`;
+        if (!sitesVerificados.includes(rot)) sitesVerificados.push(rot);
+        etapa('site', `Conferindo site oficial: ${nomeLugar} (${dom})…`);
+      };
+
+      const consultasWeb = gerarConsultas(pedido, ent, destinoEfetivo);
+      const promessaWebGeral = Promise.all(consultasWeb.map(buscarNaWeb)).then(listas => {
+        const vistos = new Set();
+        const juntos = [];
+        for (const lista of listas) {
+          for (const r of lista) {
+            const chave = r.link.split('?')[0];
+            if (!vistos.has(chave)) { vistos.add(chave); juntos.push(r); }
           }
-          return juntos.slice(0, 12);
-        }),
-        Promise.all(candidatos.map(l => trechosDoSite(l.site)))
-      ]);
+        }
+        return juntos.slice(0, 10);
+      }).catch(() => []);
 
-      // Se o pedido for motel, remove resultados web de hotel/hostel/pousada/resort/flat
-      const resultadosWeb = querMotel
-        ? resultadosWebBrutos.filter(r => !ehExcluidoDeMotel({ titulo: r.titulo + ' ' + r.trecho }))
-        : resultadosWebBrutos;
+      for (let rIdx = 0; rIdx < raiosPlano.length; rIdx++) {
+        const raioKm = raiosPlano[rIdx];
+        raioFinalKm = raioKm;
+        if (!raiosConsultados.includes(raioKm)) raiosConsultados.push(raioKm);
 
-      etapa('conferindo', 'Conferindo ' + candidatos.length + ' lugares do mapa e ' + resultadosWeb.length + ' fontes da web…');
+        const rotuloRaio = limKmNum
+          ? `Buscando ${catInfo.nome} dentro do limite de até ${Core.formatarKm(limKmNum)} em ${destinoEfetivo}…`
+          : (rIdx === 0
+            ? `Buscando ${catInfo.nome} em raio inicial de até ${raioKm} km ao redor de ${destinoEfetivo}…`
+            : `Ampliando busca (sem limite de km) para até ${raioKm} km ao redor de ${destinoEfetivo}…`);
+        etapa('buscando', rotuloRaio);
+
+        // Sempre consulta Overpass no servidor para garantir cobertura real (incl. amenity=love_hotel) mesmo se o navegador falhou
+        let achadosRaio = await buscarOverpassServidor(catId, origemBusca, raioKm, raioKm >= 50 ? 90 : 60);
+        if (limKmNum) {
+          achadosRaio = achadosRaio.filter(l => l.distanciaKm != null && l.distanciaKm <= limKmNum);
+        }
+
+        // Fallback real Nominatim/Photon se Overpass vier vazio
+        if (!achadosRaio.length) {
+          etapa('buscando', `Overpass sem retorno em ${raioKm} km — consultando Photon/OSM e fontes públicas…`);
+          const poisFallback = await buscarPoisNominatimPhoton(catId, textoRegiao || destinoEfetivo, origemBusca, limKmNum);
+          achadosRaio = poisFallback;
+        }
+
+        if (achadosRaio.length) {
+          poolCandidatos.push(...achadosRaio);
+        }
+
+        const dedup = Core.filtrarLugaresPorCategoria(Core.deduplicarLugares(poolCandidatos), catId, pedido)
+          .filter(l => !limKmNum || (l.distanciaKm != null && l.distanciaKm <= limKmNum));
+        lugaresDescobertos = dedup.slice(0, 30);
+
+        const pendentes = ordenarCandidatosParaInspecao(dedup, attrs)
+          .filter(l => !jaInvestigados.has(Core.normalizarTexto(l.nome)))
+          .slice(0, rIdx === 0 ? 8 : 6);
+
+        if (pendentes.length) {
+          pendentes.forEach(l => jaInvestigados.add(Core.normalizarTexto(l.nome)));
+          const novasEvs = await investigarEmLotes(pendentes, destinoEfetivo, attrs, {
+            tamanhoLote: 4,
+            buscarWeb: !limKmNum || pendentes.length <= 4,
+            buscarPreco: Boolean(ent.precoMax),
+            pararSeConfirmados: attrs.length ? 4 : 0,
+            aoVerificarSite: registrarSiteVerificado
+          });
+          novasEvs.forEach(ev => evidenciasPorNome.set(Core.normalizarTexto(ev.nome), ev));
+        }
+
+        const listaAtualEv = [...evidenciasPorNome.values()];
+        const qtdConfirmados = listaAtualEv.filter(e => e.confirmado.length > 0).length;
+        const metaConfirmados = attrs.length ? (rIdx === 0 ? 2 : 1) : 3;
+        const atingiuMeta = attrs.length
+          ? (qtdConfirmados >= metaConfirmados)
+          : (listaAtualEv.length >= 3);
+
+        if (limKmNum || atingiuMeta || prazoRestante() < 9000) {
+          break;
+        }
+      }
+
+      evidenciasColetadas = [...evidenciasPorNome.values()];
+      const resultadosWebBrutos = await promessaWebGeral;
+
+      const resultadosWeb = resultadosWebBrutos
+        .filter(r => ehResultadoWebRelevante(r, ent.categoria, attrs))
+        .filter(r => !querMotel || !Core.ehExcluidoDeMotel({ nome: r.titulo + ' ' + r.trecho }));
+
+      etapa('conferindo', `Conferindo evidências reais de ${evidenciasColetadas.length} lugares e ${resultadosWeb.length} páginas públicas…`);
+
       paginasWebColetadas = await Promise.all(resultadosWeb.slice(0, 4).map(async r => {
-        const trechosPagina = evidenciaDaPagina(await baixarTexto(r.link, 1600), 4);
-        return { ...r, trechosPagina };
+        const html = await baixarTexto(r.link, 2400);
+        const pagInfo = evidenciaDaPagina(html, attrs, 4);
+        const evPag = Core.analisarEvidenciaTexto(
+          (r.titulo || '') + '. ' + (r.trecho || '') + '. ' + (pagInfo.textoLimpo || ''),
+          attrs,
+          'Web (' + dominioDe(r.link) + ')',
+          r.link
+        );
+        return {
+          titulo: r.titulo,
+          link: r.link,
+          dominio: dominioDe(r.link),
+          trecho: r.trecho,
+          trechosPagina: pagInfo.resumo,
+          evidencia: evPag
+        };
       }));
 
-      const lista = candidatos.length
-        ? candidatos.map((l, i) =>
-            `${i + 1}. ${l.nome} | ${l.categoria || ''} | ${campoOuNaoDivulgado(l.endereco)} | ` +
-            `${formatarKm(l.distanciaKm)} | horário: ${campoOuNaoDivulgado(l.horario)} | ` +
-            `telefone: ${campoOuNaoDivulgado(l.telefone)} | confirmado no mapa (OpenStreetMap): ${l.comodidades && l.comodidades.length ? l.comodidades.join(', ') : 'nenhuma comodidade registrada'} | ` +
-            `site oficial: ${campoOuNaoDivulgado(l.site)}${trechos[i] ? ` | trechos do site oficial: "${trechos[i]}"` : ' | sem trechos do site oficial'}`
-          ).join('\n')
-        : '(nenhum lugar dessa categoria veio do mapa nesta tentativa — use somente fontes reais da web abaixo, ou informe claramente se não houver confirmação)';
+      // Se a fonte de mapa falhou ou ninguém confirmou ainda e NÃO há limite estrito, promove evidências confirmadas de páginas públicas/sites reais!
+      if (!limKmNum && evidenciasColetadas.filter(e => e.confirmado.length > 0).length === 0) {
+        for (const p of paginasWebColetadas) {
+          if (!p.evidencia || (!p.evidencia.confirmado.length && !p.evidencia.preco)) continue;
+          const nomeLimpo = String(p.titulo || p.dominio).split(/[-|–—:]/)[0].trim().slice(0, 64);
+          if (!nomeLimpo || (querMotel && Core.ehExcluidoDeMotel({ nome: nomeLimpo }))) continue;
+          if (evidenciasColetadas.some(e => Core.normalizarTexto(e.nome) === Core.normalizarTexto(nomeLimpo))) continue;
+          evidenciasColetadas.push({
+            nome: nomeLimpo,
+            categoria: catInfo.nome,
+            distanciaKm: null,
+            endereco: 'não divulgado',
+            horario: 'não divulgado',
+            horarioStatus: { status: 'nao_divulgado', rotulo: 'Horário não divulgado', detalhe: 'não divulgado' },
+            telefone: 'não divulgado',
+            site: p.link,
+            confirmado: p.evidencia.confirmado,
+            negado: p.evidencia.negado || [],
+            naoDivulgado: attrs.filter(a => !p.evidencia.confirmado.some(c => Core.normalizarTexto(c.atributo) === Core.normalizarTexto(a))),
+            preco: p.evidencia.preco,
+            promo: p.evidencia.promo,
+            nota: p.evidencia.nota,
+            resumoSite: p.trechosPagina || p.trecho || '',
+            fontesConsultadas: [{ titulo: p.titulo, url: p.link, dominio: p.dominio }]
+          });
+        }
+      }
 
-      const fontesWeb = paginasWebColetadas.length
+      // Ordena evidências: quem confirmou atributos pedidos sobe para o topo!
+      evidenciasColetadas.sort((a, b) =>
+        (b.confirmado.length - a.confirmado.length) ||
+        (a.negado.length - b.negado.length) ||
+        ((a.distanciaKm ?? 999) - (b.distanciaKm ?? 999))
+      );
+
+      const listaPrompt = evidenciasColetadas.length
+        ? evidenciasColetadas.map((ev, i) => formatarFichaParaPrompt(ev, i)).join('\n')
+        : '(nenhum lugar dessa categoria confirmou dentro deste raio — informe honestamente)';
+
+      const fontesWebTxt = paginasWebColetadas.length
         ? paginasWebColetadas.map((r, i) =>
-            `Fonte ${i + 1}: ${r.titulo} (${dominioDe(r.link)}) — ${r.link}\n  trecho da busca: "${r.trecho || 'sem trecho'}"` +
-            (r.trechosPagina ? `\n  trechos da página: "${r.trechosPagina}"` : ''))
+            `Fonte ${i + 1}: ${r.titulo} (${r.dominio}) — ${r.link}\n  trecho: "${r.trecho || ''}"` +
+            (r.trechosPagina ? `\n  página: "${r.trechosPagina.slice(0, 700)}"` : ''))
           .join('\n')
-        : '(a busca na web não retornou fontes desta vez)';
+        : '(nenhuma fonte web extra necessária)';
 
-      const ent = interpretado || {};
-      const sinonimosTexto = (ent.comodidades || [])
-        .map(c => c + ' = ' + (SINONIMOS[c] || [c]).join('/')).join('; ');
+      const sinonimosTexto = attrs.map(c => c + ' = ' + Core.sinonimosDoAtributo(c).join('/')).join('; ');
+      const avisoLimite = limKmNum
+        ? `LIMITE DE DISTÂNCIA RIGOROSO DO USUÁRIO: até ${Core.formatarKm(limKmNum)}. NÃO recomende lugares fora desse limite; se nenhum lugar dentro de ${Core.formatarKm(limKmNum)} confirmou o atributo pedido, diga isso claramente e avise que há o botão "Ampliar raio".`
+        : `SEM LIMITE DE KM: o radar ampliou progressivamente (${raiosConsultados.map(r => r + ' km').join(' → ') || raioFinalKm + ' km'}). Priorize quem REALMENTE confirmou o atributo pedido com fonte real.`;
 
-      prompt = `Você é a IA do Radar PVSR, esperta e honesta. A pessoa pesquisou livre: "${pedido}".
-Entendido do pedido: categoria ${ent.categoria || 'não definida'}; comodidades pedidas: ${ent.comodidades && ent.comodidades.length ? ent.comodidades.join(', ') : 'nenhuma específica'}; preço máximo: ${ent.precoMax ? 'R$ ' + ent.precoMax : 'não dito'}; companhia: ${companhia || 'não dita'}; quer avaliações boas: ${ent.qualidade ? 'sim' : 'não dito'}. Região da busca: ${destino || 'localização da pessoa'}.
-SINÔNIMOS QUE VALEM COMO A MESMA COISA: ${sinonimosTexto || 'hidro = hidromassagem/jacuzzi/ofurô/spa privativo; cascata = queda d\'água/cachoeira artificial'}.
+      prompt = `Você é a IA do Radar PVSR, investigativa e 100% honesta. A pessoa pediu: "${pedido}".
+Entendido: categoria ${ent.categoria || 'geral'}; atributos pedidos: ${attrs.length ? attrs.join(', ') : 'nenhum específico'}; preço máximo: ${ent.precoMax ? 'R$ ' + ent.precoMax : 'não dito'}; companhia: ${companhia || 'não dita'}; região: ${destinoEfetivo || 'localização atual'}.
+${avisoLimite}
+SINÔNIMOS QUE VALEM: ${sinonimosTexto || 'hidro = hidromassagem/jacuzzi/ofurô; área externa = varanda/terraço/ao ar livre; pet friendly = aceita pets/cachorros'}.
 
-LUGARES REAIS DO MAPA (OpenStreetMap):
-${lista}
+LUGARES REAIS CONFERIDOS (MAPA + SITE OFICIAL + WEB):
+${listaPrompt}
 
-FONTES DA WEB (consultas: ${consultas.map(c => '"' + c + '"').join(', ')}):
-${fontesWeb}
+FONTES PÚBLICAS DA WEB:
+${fontesWebTxt}
 
-Sua missão (pt-BR, direto, completo e sem cortar o final):
-1) Recomende até 5 lugares reais, do que melhor atende ao pedido para o que menos atende. Só recomende lugares presentes na lista do mapa acima ou nas fontes da web acima.
-2) Para CADA recomendado, separe: "Confirmado:" (citando a fonte: mapa OpenStreetMap, site oficial ou domínio/link da web) e "Não confirmado:" (o que foi pedido e nenhuma fonte confirmou).
-3) Avaliação/nota/preço/horário/telefone só se constar explicitamente numa fonte acima; senão escreva "não divulgado".
-REGRAS DURAS: nunca invente lugar, comodidade, nota, preço, foto, horário, endereço ou telefone. Se nenhum lugar confirmar todas as comodidades pedidas, mostre os mais prováveis da lista acima para ligar e perguntar (com telefone/site quando houver), dizendo exatamente o que perguntar.${regraMotel}`;
+Responda em pt-BR, claro e direto:
+1) Recomende até 5 lugares reais, priorizando quem CONFIRMOU os atributos pedidos em fonte real (site oficial, subpágina de suítes/serviços, avaliações/web ou OpenStreetMap).
+2) Para cada lugar, deixe explícito: "Confirmado (com fonte e link):", "Não tem (se alguma fonte negou):", e "Não divulgado:".
+3) Só informe preço, nota ou horário se aparecer acima; caso contrário escreva "não divulgado".
+REGRAS DURAS: nunca invente lugar, atributo, preço, nota ou horário.${regraMotel}`;
+    } else if (tarefa === 'concierge') {
+      maxTokens = 2200;
+      const pNorm = Core.normalizarTexto(pedido || '');
+      const querTrocarFechado = /(fech|lotad|chei|troca|substitu|outr[oa]\s+op|indispon|nao\s+abre)/.test(pNorm);
+      const querNoiteOrcamento = /(noite|casal|orcamento|r\$|\b\d{2,4}\b.*(?:noite|jantar|motel)|jantar.*motel|motel.*jantar|monta\s+minha\s+noite)/.test(pNorm) || Number(orcamentoAlvo) > 0;
+      const alvoOrc = Number(orcamentoAlvo) || Number((String(pedido || '').match(/(?:r\$\s*|com\s+|ate\s+|até\s+)(\d{2,5})/i) || [])[1]) || 0;
+
+      if (querTrocarFechado && Array.isArray(paradasAtuais) && paradasAtuais.length) {
+        etapa('conferindo', 'Detectando parada fechada/indisponível e buscando substituto real aberto…');
+        const paradaAlvo = paradasAtuais.find(p => Core.avaliarHorarioOSM(p.horario).status === 'fechado') || paradasAtuais[0];
+        const excluidos = paradasAtuais.map(p => p.nome);
+        const sub = Core.selecionarSubstitutoParada(paradaAlvo, listaBase, new Date(), excluidos);
+        if (sub) {
+          substitutoInfo = {
+            anterior: paradaAlvo,
+            novo: sub.lugar,
+            statusNovo: sub.horarioStatus,
+            motivo: Core.avaliarHorarioOSM(paradaAlvo.horario).status === 'fechado' ? 'fechado agora pelo horário divulgado' : 'pedido de troca por fechado/lotado'
+          };
+          paradasSugeridas = paradasAtuais.map(p =>
+            Core.normalizarTexto(p.nome) === Core.normalizarTexto(paradaAlvo.nome) ? sub.lugar : p
+          );
+        }
+      } else if (querNoiteOrcamento && alvoOrc > 0) {
+        etapa('site', `Montando sua noite com R$ ${alvoOrc} e conferindo preços reais divulgados nos sites oficiais…`);
+        const rests = listaBase.filter(l => l.categoriaId === 'comer' || l.tipoReal === 'amenity=restaurant');
+        const moteis = listaBase.filter(Core.ehMotelEstrito);
+        const jantarEscolhido = rests.find(r => Core.avaliarHorarioOSM(r.horario).status !== 'fechado') || rests[0] || null;
+        const motelEscolhido = moteis.find(m => Core.avaliarHorarioOSM(m.horario).status !== 'fechado') || moteis[0] || null;
+        const alvosNoite = [jantarEscolhido, motelEscolhido].filter(Boolean);
+        evidenciasColetadas = await Promise.all(alvosNoite.map(l =>
+          investigarLugarCompleto(l, destino, (memoriaUsuario && memoriaUsuario.atributos) || [], { buscarWeb: true, buscarPreco: true })
+        ));
+        const evJ = jantarEscolhido ? evidenciasColetadas.find(e => e.nome === jantarEscolhido.nome) : null;
+        const evM = motelEscolhido ? evidenciasColetadas.find(e => e.nome === motelEscolhido.nome) : null;
+        orcamentoInfo = Core.calcularOrcamentoCasal({
+          jantar: jantarEscolhido,
+          motel: motelEscolhido,
+          origem: origem || null,
+          orcamentoAlvo: alvoOrc,
+          evidenciaJantar: evJ,
+          evidenciaMotel: evM
+        });
+        paradasSugeridas = alvosNoite;
+      } else {
+        etapa('conferindo', 'Analisando lugares reais perto de você e suas preferências salvas…');
+        const ent = Core.interpretarLivre(pedido || '', null);
+        const attrs = [...new Set([...(ent.comodidades || []), ...((memoriaUsuario && memoriaUsuario.atributos) || [])])].slice(0, 4);
+        const abertosOuIndef = listaBase.filter(l => Core.avaliarHorarioOSM(l.horario).status !== 'fechado');
+        const pool = abertosOuIndef.length ? abertosOuIndef : listaBase;
+        const top = pool.slice(0, 4);
+        evidenciasColetadas = await Promise.all(top.map(l =>
+          investigarLugarCompleto(l, destino, attrs, { buscarWeb: false, buscarPreco: Boolean(alvoOrc) })
+        ));
+        paradasSugeridas = top;
+      }
+
+      const memResumo = memoriaUsuario
+        ? `Memória local do usuário: atributos preferidos [${(memoriaUsuario.atributos || []).join(', ') || 'nenhum'}]; orçamento usual [${memoriaUsuario.orcamento ? 'R$ ' + memoriaUsuario.orcamento : 'não definido'}]; estilo [${memoriaUsuario.estilo || 'não definido'}].`
+        : 'Sem memória local salva.';
+      const histTxt = Array.isArray(historicoChat) && historicoChat.length
+        ? historicoChat.slice(-4).map(h => `${h.quem}: ${h.texto}`).join('\n')
+        : '';
+
+      prompt = `Você é o Concierge IA do Radar PVSR (conversa natural, útil e 100% honesta em pt-BR).
+Pedido atual do usuário: "${pedido}".
+Região: ${destino || 'localização atual'}.
+${memResumo}
+${histTxt ? 'Últimas mensagens:\n' + histTxt + '\n' : ''}
+${substitutoInfo ? `TROCA REAL CALCULADA: substituir "${substitutoInfo.anterior.nome}" por "${substitutoInfo.novo.nome}" (${substitutoInfo.statusNovo.rotulo}, ${Core.formatarKm(substitutoInfo.novo.distanciaKm)}).` : ''}
+${orcamentoInfo ? `ORÇAMENTO REAL CALCULADO (alvo R$ ${orcamentoInfo.orcamentoAlvo}):
+- Jantar: ${orcamentoInfo.jantar.lugar ? orcamentoInfo.jantar.lugar.nome : 'nenhum'} | preço: ${orcamentoInfo.jantar.precoDivulgado ? orcamentoInfo.jantar.precoDivulgado.texto + ' (' + orcamentoInfo.jantar.precoDivulgado.fonte + ')' : 'NÃO DIVULGADO'}
+- Motel: ${orcamentoInfo.motel.lugar ? orcamentoInfo.motel.lugar.nome : 'nenhum'} | preço: ${orcamentoInfo.motel.precoDivulgado ? orcamentoInfo.motel.precoDivulgado.texto + ' (' + orcamentoInfo.motel.precoDivulgado.fonte + ')' : 'NÃO DIVULGADO'}
+- Transporte (ESTIMATIVA): ${orcamentoInfo.transporte.rotulo}
+- Itens sem preço divulgado: ${orcamentoInfo.faltamDivulgar.join(', ') || 'nenhum'}` : ''}
+
+LUGARES REAIS CONFERIDOS:
+${evidenciasColetadas.length ? evidenciasColetadas.map((e, i) => formatarFichaParaPrompt(e, i)).join('\n') : paradasSugeridas.map((l, i) => `${i + 1}. ${l.nome} (${l.categoria}) — ${Core.formatarKm(l.distanciaKm)} · horário: ${Core.avaliarHorarioOSM(l.horario).rotulo}`).join('\n')}
+
+Responda como um concierge atencioso e direto. Sempre separe claramente o que é DADO DIVULGADO (com fonte), o que é ESTIMATIVA (como transporte), e o que NÃO FOI DIVULGADO. Nunca invente lugar, preço, horário ou nota.${regraMotel}`;
     } else {
-      const lista = listaBase.map((l, i) =>
-        `${i + 1}. ${l.nome} | ${l.categoria || ''} | ${campoOuNaoDivulgado(l.endereco)} | ${formatarKm(l.distanciaKm)} | horário: ${campoOuNaoDivulgado(l.horario)} | telefone: ${campoOuNaoDivulgado(l.telefone)}`
-      ).join('\n');
+      const lista = listaBase.map((l, i) => {
+        const st = Core.avaliarHorarioOSM(l.horario);
+        return `${i + 1}. ${l.nome} | ${l.categoria || ''} | ${Core.campoOuNaoDivulgado(l.endereco)} | ${Core.formatarKm(l.distanciaKm)} | horário: ${st.rotulo} (${Core.campoOuNaoDivulgado(l.horario)}) | telefone: ${Core.campoOuNaoDivulgado(l.telefone)}`;
+      }).join('\n');
       maxTokens = tarefa === 'trocar' ? 900 : 2400;
       etapa('conferindo', 'Conferindo os ' + listaBase.length + ' lugares reais achados…');
       prompt = tarefa === 'trocar'
-        ? `Você é a IA do Radar PVSR. A pessoa quer trocar uma parada do roteiro. Pedido dela: "${pedido}". Destino: ${destino}. Companhia: ${companhia}. Lugares reais disponíveis:\n${lista}\nResponda em pt-BR, direto e completo: sugira 1 lugar da lista acima que atende ao pedido, com o motivo. Nunca invente preço, nota, foto ou horário; se não estiver na lista, escreva "não divulgado".${regraMotel}`
-        : `Você é a IA do Radar PVSR. Monte um roteiro automático em ${destino}, clima/estilo: ${clima}, companhia: ${companhia}. Use SOMENTE lugares reais desta lista:\n${lista}\nMonte de 3 a 5 paradas na ordem do passeio (ou tantas quantas houver se a lista tiver menos), com faixa de horário sugerida, distância real da lista, endereço da lista e motivo de cada parada, em pt-BR direto e completo (sem cortar no meio). Nunca invente lugar, preço, nota, foto ou horário de funcionamento; quando não estiver na lista, escreva "não divulgado". Termine com uma dica prática curta.${regraMotel}`;
+        ? `Você é a IA do Radar PVSR. A pessoa quer trocar uma parada do roteiro. Pedido dela: "${pedido}". Destino: ${destino}. Companhia: ${companhia}. Lugares reais disponíveis:\n${lista}\nResponda em pt-BR, direto e completo: sugira 1 lugar real da lista acima (evitando os marcados como Fechado agora) que atende ao pedido, com o motivo. Nunca invente preço, nota, foto ou horário; se não estiver na lista, escreva "não divulgado".${regraMotel}`
+        : `Você é a IA do Radar PVSR. Monte um roteiro automático em ${destino}, clima/estilo: ${clima}, companhia: ${companhia}. Use SOMENTE lugares reais desta lista (prefira os que não estão marcados como Fechado agora):\n${lista}\nMonte de 3 a 5 paradas na ordem do passeio, com faixa de horário sugerida, distância real da lista, endereço da lista e motivo de cada parada, em pt-BR direto e completo. Nunca invente lugar, preço, nota, foto ou horário de funcionamento; quando não estiver na lista, escreva "não divulgado". Termine com uma dica prática curta.${regraMotel}`;
     }
+
+    const entregarDeterministico = (motivo, detalheFalha, semChave) => {
+      let textoFallback = '';
+      if (tarefa === 'livre') {
+        textoFallback = montarTextoEvidenciasLivre({
+          pedido, interpretado, destino: destinoEfetivo || destino,
+          evidencias: evidenciasColetadas,
+          paginasWeb: paginasWebColetadas,
+          limiteKm, raioUsadoKm: raioFinalKm,
+          raiosConsultados, sitesVerificados, semOrigemUsuario, motivo
+        });
+      } else if (tarefa === 'comparar' && evidenciasColetadas.length >= 2) {
+        textoFallback = montarTextoComparacao(evidenciasColetadas, companhia, motivo);
+      } else if (tarefa === 'concierge') {
+        textoFallback = montarFallbackConcierge({
+          pedido, destino: destinoEfetivo || destino, lugares: listaBase, evidencias: evidenciasColetadas,
+          memoriaUsuario, paradasSugeridas, orcamentoInfo, substitutoInfo
+        });
+      } else if (tarefa === 'ideias') {
+        textoFallback = Core.montarFallbackIdeias({ lugar: lugarSeguro || lugar, pedido, companhia, motivo });
+      } else if (tarefa === 'trocar') {
+        textoFallback = Core.montarFallbackTroca({ pedido, lugares: listaBase, motivo });
+      } else {
+        textoFallback = Core.montarFallbackRoteiro({ destino: destinoEfetivo || destino, clima, companhia, lugares: listaBase, motivo });
+      }
+      return terminar({
+        fonte: 'Sites oficiais + Web + OpenStreetMap',
+        contingencia: true,
+        semChave: !!semChave,
+        detalheFalha: detalheFalha || '',
+        texto: textoFallback,
+        evidencias: evidenciasColetadas,
+        fontesWeb: paginasWebColetadas.map(p => ({ titulo: p.titulo, link: p.link, dominio: p.dominio, evidencia: p.evidencia })),
+        lugaresDescobertos,
+        origemResolvida,
+        raioUsadoKm: raioFinalKm,
+        raiosConsultados,
+        sitesVerificados,
+        semOrigemUsuario,
+        paradasSugeridas,
+        orcamentoInfo,
+        substitutoInfo
+      });
+    };
 
     const geminiKey = process.env.GEMINI_API_KEY;
     const groqKey = process.env.GROQ_API_KEY;
     if (!geminiKey && !groqKey) {
-      return entregarContingencia('modo sem chave de IA configurada no servidor', 'sem chave de IA', true);
+      return entregarDeterministico('verificação direta em fontes reais', 'sem chave de IA', true);
     }
 
     etapa('montando', 'Fontes conferidas. A IA está escrevendo a resposta…');
@@ -751,26 +1652,64 @@ REGRAS DURAS: nunca invente lugar, comodidade, nota, preço, foto, horário, end
       if (texto) fonte = 'Groq (reserva)';
     }
     if (!texto) {
-      return entregarContingencia('a IA não respondeu a tempo; exibindo os dados reais já conferidos', falhas.join('; '), false);
+      return entregarDeterministico('dados reais conferidos nas fontes', falhas.join('; '), false);
     }
 
-    const resultado = { fonte, texto: texto.trim() };
-    cacheResposta.set(chaveResposta, { t: Date.now(), resultado });
+    const resultado = {
+      fonte,
+      texto: texto.trim(),
+      evidencias: evidenciasColetadas,
+      fontesWeb: paginasWebColetadas.map(p => ({ titulo: p.titulo, link: p.link, dominio: p.dominio, evidencia: p.evidencia })),
+      lugaresDescobertos,
+      origemResolvida,
+      raioUsadoKm: raioFinalKm,
+      raiosConsultados,
+      sitesVerificados,
+      semOrigemUsuario,
+      paradasSugeridas,
+      orcamentoInfo,
+      substitutoInfo
+    };
+    if (tarefa !== 'concierge' && (tarefa !== 'livre' || evidenciasColetadas.length > 0)) {
+      cacheResposta.set(chaveResposta, { t: Date.now(), resultado });
+    }
     return terminar(resultado);
   } catch (e) {
-    return entregarContingencia('falha temporária no servidor da IA; exibindo os dados reais do mapa', e.message || String(e), false);
+    return terminar({
+      fonte: 'OpenStreetMap (dados reais do mapa)',
+      contingencia: true,
+      detalheFalha: e.message || String(e),
+      texto: Core.montarFallbackLivre({ pedido, interpretado, destino: destinoEfetivo || destino, lugares: listaBase, motivo: 'falha temporária no servidor' }),
+      evidencias: evidenciasColetadas,
+      fontesWeb: paginasWebColetadas.map(p => ({ titulo: p.titulo, link: p.link, dominio: p.dominio })),
+      lugaresDescobertos,
+      origemResolvida,
+      raioUsadoKm: raioFinalKm,
+      raiosConsultados,
+      sitesVerificados,
+      semOrigemUsuario,
+      paradasSugeridas,
+      orcamentoInfo,
+      substitutoInfo
+    });
   }
 }
 
 handler._internal = {
-  normalizarTexto,
-  ehPedidoMotel,
-  ehExcluidoDeMotel,
-  ehMotelEstrito,
-  filtrarPorTipoPedido,
-  montarFallbackServidor,
+  normalizarTexto: Core.normalizarTexto,
+  ehPedidoMotel: Core.ehPedidoMotel,
+  ehExcluidoDeMotel: Core.ehExcluidoDeMotel,
+  ehMotelEstrito: Core.ehMotelEstrito,
+  filtrarPorTipoPedido: (pedido, interpretado, lugares) =>
+    Core.filtrarLugaresPorCategoria(lugares, interpretado && interpretado.categoria, pedido),
   gerarConsultas,
-  urlPublicaSegura
+  urlPublicaSegura,
+  urlSemWww,
+  extrairSubpaginasRelevantes,
+  ordenarCandidatosParaInspecao,
+  montarTextoEvidenciasLivre,
+  montarTextoComparacao,
+  montarFallbackConcierge
 };
 
 module.exports = handler;

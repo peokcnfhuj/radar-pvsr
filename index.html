@@ -184,6 +184,90 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
   .gpsBtnIniciar{flex:1}
   .gpsBtnExt{padding:6px 8px;font-size:11.5px}
 }
+/* ===== Central Inteligente (Pacotes 1, 2, 5) + Evidências da Busca Livre ===== */
+.hubTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-bottom:12px}
+@media(min-width:680px){.hubTabs{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.hubTab{background:#0e0e14;color:var(--prata);border:1px solid var(--linha);border-radius:11px;padding:10px 6px;font-size:12.5px;font-weight:700;text-align:center;min-height:42px;line-height:1.2;overflow-wrap:anywhere}
+.hubTab.ativa{background:linear-gradient(180deg,#2a220c,#181408);color:var(--ouro2);border-color:var(--ouro);box-shadow:0 0 0 1px var(--ouro) inset}
+.hubPainel{min-width:0}
+.hubPainel[hidden]{display:none!important}
+.recNotaMini{font-size:12.5px;color:var(--mut);line-height:1.45;overflow-wrap:anywhere}
+.recVazio{font-size:13px;color:var(--mut);line-height:1.5;padding:10px 2px}
+.recBarraTopo{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.recCheckInline{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:13px;color:var(--prata);cursor:pointer;white-space:nowrap}
+.recCheckInline input{width:auto;padding:0;accent-color:var(--ouro)}
+.recStatus{font-weight:700;font-size:12.5px}
+.recStatus.aberto{color:#4ade80}
+.recStatus.fechado{color:#f87171}
+.recStatus.indef{color:var(--mut)}
+.recCard,.recParadaItem,.recEvCard{background:#0c0d14;border:1px solid #262836;border-radius:13px;padding:11px 12px;margin-bottom:9px;min-width:0;overflow-wrap:anywhere}
+.recCardCab,.recEvCab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.recCardCab strong,.recEvCab strong{color:#fff;font-size:14.5px}
+.recCardCab span,.recEvCab span{color:var(--mut);font-size:12px}
+.recCardMeta,.recEvMeta{font-size:12.5px;color:var(--mut);margin-top:5px;line-height:1.45}
+.recCardAcoes,.recBarraExtras{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px;align-items:center}
+.recBtnWa{display:inline-flex;align-items:center;justify-content:center;gap:4px;background:#0f2e1d;color:#86efac;border:1px solid #1f6b40;border-radius:10px;padding:8px 11px;font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap}
+.recBtnWa:hover{border-color:#4ade80;color:#dcfce7}
+.recBtnSec{background:#151620;color:var(--ouro2);border:1px solid #3a3220;border-radius:10px;padding:8px 11px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.recBtnSec.ativo{background:var(--ouro);color:#171204;border-color:var(--ouro)}
+.recBtnMini{background:#151620;color:var(--mut);border:1px solid var(--linha);border-radius:9px;padding:6px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+.recBtnPerigo{background:#2c1215;color:#fca5a5;border:1px solid #7f1d1d;border-radius:9px;padding:6px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+.recEvWrap{margin-top:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.recSecTit{font-size:12px;font-weight:800;letter-spacing:.05em;color:var(--ouro2);text-transform:uppercase;margin:4px 0}
+.recEvGrid{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+@media(min-width:680px){.recEvGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.recEvLinha{font-size:12.5px;line-height:1.45;margin-top:5px}
+.recEvLinha.ok{color:#bbf7d0}
+.recEvLinha.ok a,.recEvLinha.neg a,.recWebItem a,.recCasalValor a,.recAlertaPreco a,.recCompDl a{color:var(--ouro2);text-decoration:underline}
+.recEvLinha.neg,.recNegTxt{color:#fca5a5}
+.recEvLinha.nd{color:var(--mut)}
+.recAlertaRaio{background:rgba(212,175,55,.1);border:1px solid var(--ouro);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.recAlertaRaioTxt{display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:1.45}
+.recAlertaRaioTxt strong{color:var(--ouro2)}
+.recAlertaRaioTxt span{color:var(--prata)}
+.recBtnAmpliar{margin-top:2px!important}
+.recWebFontes{background:#0b0c12;border:1px solid #242634;border-radius:12px;padding:10px 12px}
+.recWebItem{font-size:12.5px;line-height:1.5;margin-top:4px;color:var(--mut);overflow-wrap:anywhere}
+.recHistItem{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#0c0d14;border:1px solid #262836;border-radius:12px;padding:9px 11px;margin-bottom:7px}
+.recHistTexto{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.recHistTexto strong{font-size:13.5px;color:#fff;overflow-wrap:anywhere}
+.recHistTexto span{font-size:11.5px;color:var(--mut)}
+.recResumoPerto{font-size:12.5px;color:var(--prata);margin-bottom:9px;line-height:1.45}
+.recAlertaPreco{margin-top:6px;padding:7px 9px;border-radius:9px;background:rgba(34,197,94,.12);border:1px solid rgba(74,222,128,.4);font-size:12.5px;color:#dcfce7;line-height:1.4}
+.recSemPreco{margin-top:6px;font-size:12px;color:var(--mut)}
+.recCompGrid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+@media(min-width:640px){.recCompGrid.cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.recCompGrid.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.recCompCol{background:#0c0d14;border:1px solid #302c1e;border-radius:14px;padding:12px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.recCompHead{border-bottom:1px solid rgba(212,175,55,.22);padding-bottom:7px}
+.recCompHead strong{display:block;color:var(--ouro2);font-size:14.5px;overflow-wrap:anywhere}
+.recCompHead span{font-size:11.5px;color:var(--mut)}
+.recCompDl{display:flex;flex-direction:column;gap:7px;font-size:12.5px}
+.recCompDl dt{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+.recCompDl dd{color:var(--prata);margin-top:1px;line-height:1.4;overflow-wrap:anywhere}
+.recCasalBox{display:flex;flex-direction:column;gap:9px}
+.recCasalRow{background:#0c0d14;border:1px solid #2a2c3a;border-radius:12px;padding:10px 12px}
+.recCasalValor{margin-top:6px;font-size:13px;color:var(--prata);line-height:1.45}
+.recCasalResumo{background:rgba(212,175,55,.09);border:1px solid rgba(212,175,55,.4);border-radius:12px;padding:11px 12px;font-size:13px;color:var(--prata);line-height:1.5}
+.recTagReal{display:inline-block;background:#14532d;color:#bbf7d0;font-size:10.5px;font-weight:800;padding:2px 6px;border-radius:6px;margin-right:4px}
+.recTagEst{display:inline-block;background:#422006;color:#fde68a;font-size:10.5px;font-weight:800;padding:2px 6px;border-radius:6px}
+.recTagNd{display:inline-block;background:#1e293b;color:#cbd5e1;font-size:10.5px;font-weight:800;padding:2px 6px;border-radius:6px;margin-right:4px}
+.recTagAlerta{display:inline-block;background:#450a0a;color:#fecaca;font-size:11px;font-weight:800;padding:2px 7px;border-radius:6px}
+.recQuickChips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:9px}
+.recQuickChips button{background:#14120c;color:var(--ouro2);border:1px solid #3a3220;border-radius:10px;padding:7px 10px;font-size:12px;font-weight:600}
+.recChatLog{max-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:10px;background:#08090f;border:1px solid #242634;border-radius:13px;margin-bottom:9px}
+.recMsg{padding:9px 11px;border-radius:11px;font-size:13.5px;line-height:1.5;max-width:100%;overflow-wrap:anywhere}
+.recMsg.ia{background:#12131c;border:1px solid #2c2a22;color:var(--prata)}
+.recMsg.user{background:rgba(212,175,55,.14);border:1px solid rgba(212,175,55,.4);color:#fff;align-self:flex-end}
+.recMsg strong{display:block;font-size:11.5px;color:var(--ouro2);margin-bottom:3px}
+.recMsgTxt{white-space:pre-wrap}
+.recChatBarra{display:flex;gap:7px;align-items:stretch;flex-wrap:wrap}
+.recChatBarra input{flex:1 1 200px}
+.recBtnVoz{background:#1a1524;color:#f3d67b;border:1px solid #4a3d18;border-radius:12px;padding:10px 13px;font-size:13.5px;font-weight:800;white-space:nowrap}
+.recBtnVoz.gravando{background:#7f1d1d;color:#fff;border-color:#ef4444}
+.recBtnEnviar{background:linear-gradient(180deg,var(--ouro2),var(--ouro));color:#171204;border-radius:12px;padding:10px 16px;font-size:14px;font-weight:800;white-space:nowrap}
+.recVozLinha{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px}
+.recParadasWrap{margin-top:10px}
+.recMemoriaCard{margin-top:12px;padding:10px 12px;border-radius:12px;background:#0b0c12;border:1px solid #2e2a1d}
 </style>
 </head>
 <body>
@@ -206,13 +290,16 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
     <label for="livre">O que você procura?</label>
     <input id="livre" placeholder="Ex.: encontre um motel bom com hidro, piscina e churrasqueira e com avaliações boas">
     <div class="exemplos">
-      <button type="button" data-ex="encontre um motel bom com hidro e piscina e churrasqueira e com avaliações boas">Motel com hidro + piscina + churrasqueira</button>
-      <button type="button" data-ex="bar romântico em casal até 150 com música ao vivo">Bar romântico em casal</button>
-      <button type="button" data-ex="restaurante bom e barato para grupo com estacionamento">Restaurante bom e barato</button>
+      <button type="button" data-ex="motel com hidro">Motel com hidro</button>
+      <button type="button" data-ex="motel com hidro até 1 km">Motel com hidro até 1 km</button>
+      <button type="button" data-ex="restaurante com área externa">Restaurante com área externa</button>
+      <button type="button" data-ex="restaurante pet friendly">Restaurante pet friendly</button>
     </div>
     <button class="ouro" id="btnLivre" type="button">Buscar com IA</button>
     <div id="livreResultado"></div>
   </section>
+
+  <section class="painel" id="painelHub"></section>
 
   <section class="painel">
     <div class="radarbox">
@@ -260,10 +347,10 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
     <span class="chip">IDEIAS E COMPARAÇÃO COM IA</span>
     <label for="ideiaPedido">Pergunte livre sobre um lugar</label>
     <input id="ideiaPedido" placeholder="Ex.: o que posso fazer de diferente nesse motel com minha parceira?">
-    <p style="color:var(--mut);font-size:12px;line-height:1.5">Toque em “Ideias aqui” num lugar, ou marque 2 lugares em “Comparar” e peça a comparação lado a lado. A IA usa só o que o lugar confirma oferecer — o resto ela marca como ideia, sem inventar.</p>
+    <p style="color:var(--mut);font-size:12px;line-height:1.5">Toque em “Ideias aqui” num lugar, ou marque 2 ou 3 lugares em “Comparar” e peça a comparação lado a lado. A IA usa só o que o lugar confirma oferecer — o resto fica como não divulgado.</p>
     <div class="linha2">
       <button class="ouro" id="btnIdeias" type="button">Ideias com IA</button>
-      <button class="ouro" id="btnComparar" type="button">Comparar os 2 marcados</button>
+      <button class="ouro" id="btnComparar" type="button">Comparar marcados (2–3)</button>
     </div>
     <div id="ideiasResultado"></div>
     <div id="resultados" style="margin-top:14px"><p style="color:var(--mut);font-size:14px">Nenhuma varredura ainda. Preço, nota e horário só aparecem quando divulgados — nunca inventados.</p></div>
@@ -287,10 +374,11 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 <script src="assets/radar-core.js"></script>
 <script src="assets/radar-gps-core.js"></script>
 <script src="assets/radar-gps.js"></script><script src="assets/radar-busca-fallback.js"></script>
+<script src="assets/radar-recursos.js"></script>
 <script>
 const CATS=[
  {id:'comer',nome:'Comer',icone:'🍽️',cor:0xd4af37,q:'["amenity"="restaurant"]'},
- {id:'motel',nome:'Motel',icone:'🛏️',cor:0xe5487c,q:'["tourism"="motel"]'},{id:'hotel',nome:'Hotel',icone:'🏨',cor:0x7fd4ff,q:'["tourism"="hotel"]'},{id:'pousada',nome:'Pousada',icone:'🏡',cor:0xa8e6a1,q:'["tourism"="guest_house"]'},
+ {id:'motel',nome:'Motel',icone:'🛏️',cor:0xe5487c,q:['["tourism"="motel"]','["amenity"="love_hotel"]']},{id:'hotel',nome:'Hotel',icone:'🏨',cor:0x7fd4ff,q:'["tourism"="hotel"]'},{id:'pousada',nome:'Pousada',icone:'🏡',cor:0xa8e6a1,q:'["tourism"="guest_house"]'},
  {id:'lazer',nome:'Lazer',icone:'🎡',cor:0x2fbfae,q:'["leisure"~"^(park|stadium|sports_centre|fitness_centre)$"]'},
  {id:'comprar',nome:'Comprar',icone:'🛍️',cor:0x4a7dd6,q:'["shop"]["shop"!~"^mall$"]'},
  {id:'balada',nome:'Balada',icone:'🪩',cor:0xb45ae0,q:'["amenity"="nightclub"]'},
@@ -848,10 +936,8 @@ const servidoresCooldown=new Map();
 let overpassCursor=0;
 const OVERPASS_SERVIDORES=[
   'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
-  'https://overpass.nchc.org.tw/api/interpreter'
+  'https://lz4.overpass-api.de/api/interpreter',
+  'https://z.overpass-api.de/api/interpreter'
 ];
 
 function status(t){$('status').textContent=t;}
@@ -996,6 +1082,7 @@ function renderResposta(caixa,texto,opcoes={}){
   corpo.className='respostaIA-corpo';
   corpo.textContent=String(texto||'');
   box.appendChild(corpo);
+  if(opcoes.blocoExtra)box.appendChild(opcoes.blocoExtra);
   const blocoNav=criarBlocoNavegacaoResposta(opcoes.lugaresAcoes);
   if(blocoNav)box.appendChild(blocoNav);
   caixa.appendChild(box);
@@ -1318,12 +1405,14 @@ function servidoresOrdenados(){
 
 async function overpass(lat,lon,filtro,raio,sinal,opcoes={}){
   const limite=opcoes.limite||40;
-  const chave='radar-busca:'+[lat.toFixed(3),lon.toFixed(3),filtro,raio,limite].join('|');
+  const filtros=Array.isArray(filtro)?filtro:[filtro];
+  const chave='radar-busca:'+[lat.toFixed(3),lon.toFixed(3),filtros.join('+'),raio,limite].join('|');
   const guardado=cacheLer(chave,20*60*1000);
   if(guardado)return {...guardado,doCache:true};
 
   // Consulta mais leve: exige ["name"] já no servidor para reduzir tráfego e tempo
-  const q=`[out:json][timeout:10];(node${filtro}["name"](around:${raio},${lat},${lon});way${filtro}["name"](around:${raio},${lat},${lon}););out center tags ${limite};`;
+  const blocos=filtros.map(f=>`node${f}["name"](around:${raio},${lat},${lon});way${f}["name"](around:${raio},${lat},${lon});`).join('');
+  const q=`[out:json][timeout:10];(${blocos});out center tags ${limite};`;
   const maxTentativas=Math.min(OVERPASS_SERVIDORES.length,opcoes.maxTentativas||OVERPASS_SERVIDORES.length);
   const listaServidores=servidoresOrdenados().slice(0,maxTentativas);
   const atrasos=[300,700,1300,2000];
@@ -1472,18 +1561,22 @@ async function buscar(destinoTexto,opcoes={}){
 
 function mostrar(cat){
   const GPSCore=window.RadarGPSCore;
+  const Rec=window.RadarRecursos;
   $('resultados').innerHTML=lugares.length?lugares.map((l,i)=>{
     const telLimpo=String(l.telefone||'').replace(/[^+\d]/g,'');
     const siteHref=urlSeguraLink(l.site);
     const horarioTxt=Core.campoOuNaoDivulgado(l.horario);
+    const statusHorHtml=Rec?Rec.htmlStatusHorario(l.horario):esc(horarioTxt);
     const endTxt=Core.campoOuNaoDivulgado(l.endereco);
+    const fav=Rec?Rec.ehFavorito(l):false;
+    const waHref=Rec?Rec.linkWhatsAppLugar(l):'';
     const links=GPSCore?GPSCore.montarLinksNavegacao(l,origem):{
       appleMaps:`https://maps.apple.com/?daddr=${encodeURIComponent(l.lat+','+l.lon)}&dirflg=d`,
       waze:`https://waze.com/ul?ll=${encodeURIComponent(l.lat+','+l.lon)}&navigate=yes`,
       googleMaps:`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.lat+','+l.lon)}&travelmode=driving`
     };
     return `<article class="lugar" id="lugar-${i}"><h3>${i+1}. ${esc(l.nome)}</h3>
-   <p>${esc(l.categoria)} · ${l.distanciaKm!=null?l.distanciaKm.toFixed(1).replace('.',',')+' km':'distância não divulgada'}<br>
+   <p>${esc(l.categoria)} · ${l.distanciaKm!=null?l.distanciaKm.toFixed(1).replace('.',',')+' km':'distância não divulgada'} · ${statusHorHtml}<br>
    Endereço: ${esc(endTxt)}<br>${l.comodidades&&l.comodidades.length?'Confirmado no mapa: '+esc(l.comodidades.join(', '))+'<br>':''}Horário: ${esc(horarioTxt)} · Preço: não divulgado · Nota: não divulgada</p>
    <div class="gpsBarPrincipal">
      <button type="button" class="gpsAcaoPrincipal" data-gps="${i}">🧭 Ir agora / Mapa GPS</button>
@@ -1493,22 +1586,29 @@ function mostrar(cat){
      <a class="gpsExtLink" target="_blank" rel="noopener" href="${esc(links.appleMaps)}">Apple Maps</a>
      <a class="gpsExtLink" target="_blank" rel="noopener" href="${esc(links.waze)}">Waze</a>
      <a class="gpsExtLink" target="_blank" rel="noopener" href="${esc(links.googleMaps)}">Google Maps</a>
+     ${waHref?`<a class="recBtnWa" target="_blank" rel="noopener" href="${esc(waHref)}">💬 WhatsApp</a>`:''}
    </div>
    <div class="acoes">
      ${telLimpo?`<a href="tel:${esc(telLimpo)}">Ligar</a>`:''}
      ${siteHref?`<a target="_blank" rel="noopener" href="${esc(siteHref)}">Site</a>`:''}
+     <button type="button" data-fav="${i}" class="${fav?'sel':''}">${fav?'★ Salvo':'☆ Favoritar'}</button>
      <button type="button" data-ideias="${i}">💡 Ideias aqui</button>
      <button type="button" data-comp="${i}" class="${compararSel.includes(i)?'sel':''}">${compararSel.includes(i)?'✓ Comparando':'Comparar'}</button>
    </div></article>`;
   }).join('')
   :'<p style="color:var(--mut)">Nenhum lugar desse tipo foi achado nessa varredura — não vou encher a lista com outro tipo.</p>';
   ligarBotoesLugares();
+  if(Rec){Rec.atualizarContadoresAbas();Rec.preencherSeletoresCasal();}
 }
 
 function ligarBotoesLugares(){
+  const Rec=window.RadarRecursos;
   document.querySelectorAll('[data-gps]').forEach(b=>b.onclick=()=>{
     const l=lugares[+b.dataset.gps];
-    if(l&&window.RadarGPS)window.RadarGPS.abrir(l,origem);
+    if(l&&window.RadarGPS){
+      if(Rec)Rec.registrarHistorico({tipo:'lugar',texto:l.nome,detalhe:l.categoria||'',cidade:origem?origem.nome:'',lugar:l});
+      window.RadarGPS.abrir(l,origem);
+    }
   });
   document.querySelectorAll('[data-copiar]').forEach(b=>b.onclick=()=>{
     const l=lugares[+b.dataset.copiar];
@@ -1516,15 +1616,21 @@ function ligarBotoesLugares(){
       window.RadarGPS.copiarEndereco(window.RadarGPSCore.textoCopiarEndereco(l),b);
     }
   });
+  document.querySelectorAll('[data-fav]').forEach(b=>b.onclick=()=>{
+    const l=lugares[+b.dataset.fav];
+    if(l&&Rec)Rec.alternarFavorito(l);
+  });
   document.querySelectorAll('[data-ideias]').forEach(b=>b.onclick=()=>{ideiaLugar=+b.dataset.ideias;pedirIdeias();});
   document.querySelectorAll('[data-comp]').forEach(b=>b.onclick=()=>{
     const i=+b.dataset.comp;
-    compararSel=compararSel.includes(i)?compararSel.filter(x=>x!==i):[...compararSel.slice(-1),i];
+    compararSel=compararSel.includes(i)?compararSel.filter(x=>x!==i):[...compararSel.slice(-2),i];
     const cat=CATS.find(c=>c.id===catAtiva);mostrar(cat);
-    const msg=compararSel.length===2
-      ?'Marcados: '+compararSel.map(x=>lugares[x].nome).join(' × ')+'. Toque em “Comparar os 2 marcados”.'
-      :(compararSel.length===1?'Marque mais um lugar para comparar com '+lugares[compararSel[0]].nome+'.':'');
-    if(msg)renderResposta($('ideiasResultado'),msg,{fonte:'Seleção para comparação',lugaresAcoes:compararSel.map(x=>lugares[x]).filter(Boolean)});
+    const selecionados=compararSel.map(x=>lugares[x]).filter(Boolean);
+    if(Rec){Rec.renderCompararPainel();Rec.atualizarContadoresAbas();}
+    const msg=selecionados.length>=2
+      ?'Marcados ('+selecionados.length+'/3): '+selecionados.map(x=>x.nome).join(' × ')+'. Toque em “Comparar marcados (2–3)” para ver lado a lado.'
+      :(selecionados.length===1?'Marque mais 1 ou 2 lugares para comparar com '+selecionados[0].nome+'.':'');
+    if(msg)renderResposta($('ideiasResultado'),msg,{fonte:'Seleção para comparação (2–3 lugares)',lugaresAcoes:selecionados});
     else $('ideiasResultado').innerHTML='';
   });
 }
@@ -1543,7 +1649,7 @@ function hashSimples(texto){
 // Chama /api/ia com pelo menos 2 tentativas automáticas antes de recorrer à contingência local
 async function chamarIAUmaVez(corpo,trabalho,aoParcial){
   const r=await fetchComTeto('/api/ia',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({...corpo,stream:true})},34000,trabalho?trabalho.sinal:null);
+    body:JSON.stringify({...corpo,stream:true})},48000,trabalho?trabalho.sinal:null);
   if(!r.ok){
     let detalhe='';try{detalhe=(await r.json()).erro||'';}catch(e){}
     throw new Error('o servidor da IA respondeu '+r.status+(detalhe?': '+detalhe:''));
@@ -1576,8 +1682,9 @@ async function chamarIAUmaVez(corpo,trabalho,aoParcial){
 }
 
 async function chamarIA(corpo,trabalho,aoParcial,fallbackFn){
+  const podeCache=corpo&&corpo.tarefa!=='concierge'&&corpo.tarefa!=='verificar_preco';
   const chaveCache='radar-ia:'+hashSimples(JSON.stringify(corpo));
-  const guardada=cacheLer(chaveCache,10*60*1000);
+  const guardada=podeCache?cacheLer(chaveCache,10*60*1000):null;
   if(guardada&&guardada.texto){
     if(trabalho)trabalho.detalhe('Resposta igual guardada da última procura — usando na hora.');
     return {...guardada,cache:true};
@@ -1591,8 +1698,23 @@ async function chamarIA(corpo,trabalho,aoParcial,fallbackFn){
         trabalho.detalhe(`Tentativa ${tentativa} de ${maxTentativas} com a IA…`);
       }
       const resultado=await chamarIAUmaVez(corpo,trabalho,aoParcial);
-      if(resultado&&resultado.texto&&!resultado.semChave&&!resultado.contingencia){
-        cacheGravar(chaveCache,{fonte:resultado.fonte,texto:resultado.texto});
+      const temConteudoCacheavel=corpo.tarefa!=='livre'||(Array.isArray(resultado.evidencias)&&resultado.evidencias.length>0);
+      if(podeCache&&temConteudoCacheavel&&resultado&&resultado.texto&&!resultado.semChave&&!resultado.contingencia){
+        cacheGravar(chaveCache,{
+          fonte:resultado.fonte,
+          texto:resultado.texto,
+          evidencias:resultado.evidencias,
+          fontesWeb:resultado.fontesWeb,
+          lugaresDescobertos:resultado.lugaresDescobertos,
+          origemResolvida:resultado.origemResolvida,
+          raioUsadoKm:resultado.raioUsadoKm,
+          raiosConsultados:resultado.raiosConsultados,
+          sitesVerificados:resultado.sitesVerificados,
+          semOrigemUsuario:resultado.semOrigemUsuario,
+          paradasSugeridas:resultado.paradasSugeridas,
+          orcamentoInfo:resultado.orcamentoInfo,
+          verificacoes:resultado.verificacoes
+        });
       }
       return resultado;
     }catch(e){
@@ -1614,27 +1736,40 @@ async function chamarIA(corpo,trabalho,aoParcial,fallbackFn){
   throw ultimoErro||new Error('a IA não respondeu agora');
 }
 
-async function buscarLivre(){
-  const pedido=$('livre').value.trim();
+async function buscarLivre(opcoesBusca={}){
+  const Rec=window.RadarRecursos;
+  const pedidoOriginal=$('livre').value.trim();
   const caixa=$('livreResultado');
-  if(!pedido){renderResposta(caixa,'Escreva o que procura, do seu jeito, que a IA busca pra você.',{fonte:'Busca livre'});return;}
+  if(!pedidoOriginal){renderResposta(caixa,'Escreva o que procura, do seu jeito, que a IA busca pra você.',{fonte:'Busca livre'});return;}
+  const ignorarLimite=!!opcoesBusca.ignorarLimiteKm;
+  const pedido=ignorarLimite
+    ?pedidoOriginal.replace(/(?:at[eé]|no\s+m[aá]ximo|m[aá]ximo(?:\s+de)?|menos\s+de|dentro\s+de|num\s+raio\s+de|raio\s+de|limite\s+de|a\s+at[eé])\s*\d+(?:[.,]\d+)?\s*(?:km|quil[oô]metros?|k|m|metros?)\b/gi,'').replace(/\s+/g,' ').trim()||pedidoOriginal
+    :pedidoOriginal;
   const ent=interpretarLivre(pedido);
+  const limiteKm=ignorarLimite?null:ent.limiteKm;
   const cat=CATS.find(c=>c.id===ent.categoria)||CATS[0];
   const cidadeDigitada=$('cidade').value.trim();
   const cidadeAlvo=ent.regiao||cidadeDigitada||(origem?(origem.consulta||origem.nome):'')||localStorage.getItem('radar-cidade')||'';
   if(cidadeAlvo&&!cidadeDigitada)$('cidade').value=cidadeAlvo;
 
+  if(Rec){
+    Rec.registrarHistorico({tipo:'busca',texto:pedidoOriginal,detalhe:cat.nome+(ent.comodidades.length?' · '+ent.comodidades.join(', '):''),cidade:cidadeAlvo});
+    Rec.aprenderDaInteracao({categoria:cat.nome,atributos:ent.comodidades,orcamento:ent.precoMax});
+  }
+
+  const raiosPlano=Core.planejarRaiosBusca(limiteKm,cat.id);
   const entendeu='IA entendeu: '+cat.nome
-    +(ent.comodidades.length?' · comodidades: '+ent.comodidades.join(', ')+' (com sinônimos: hidro=hidromassagem/jacuzzi/ofurô/spa, cascata=queda d\'água)':'')
+    +(ent.comodidades.length?' · atributos pedidos: '+ent.comodidades.join(', '):'')
+    +(limiteKm?' · limite estrito: até '+Core.formatarKm(limiteKm):' · sem limite de km (ampliação progressiva: '+raiosPlano.map(r=>r+' km').join(' → ')+')')
     +(ent.precoMax?' · até R$ '+ent.precoMax:'')
     +(ent.companhia?' · '+ent.companhia:'')
     +(ent.qualidade?' · avaliações boas':'')
-    +(cidadeAlvo?' · região: '+cidadeAlvo:'');
+    +(cidadeAlvo?' · região: '+cidadeAlvo:' · região: sem cidade/GPS (busca em fontes públicas)');
 
   const trabalho=iniciarTrabalhoIA({
     titulo:'busca livre',
-    etapas:['Entendendo o pedido','Preparando lugares reais','Procurando fontes na web','Conferindo o que é confirmado','Montando a recomendação'],
-    mapaFases:{entendendo:0,buscando:1,web:2,conferindo:3,montando:4},
+    etapas:['Entendendo o pedido','Geocodificando e ampliando raios','Conferindo sites oficiais e avaliações','Validando fontes reais','Montando a recomendação'],
+    mapaFases:{entendendo:0,buscando:1,site:2,web:2,conferindo:3,montando:4},
     detalheInicial:entendeu
   });
   caixaTrabalhando(caixa,entendeu);
@@ -1644,98 +1779,127 @@ async function buscarLivre(){
     $('descricao').value=pedido;
     selecionarCategoria(cat.id,false);
 
-    // 1) Resolve origem reaproveitando coordenadas já geocodificadas se for a mesma cidade
-    trabalho.etapa(1,'Verificando região e lugares reais já carregados…');
-    let origemAtual=origem;
-    try{
-      origemAtual=await resolverOrigem(cidadeAlvo,trabalho.sinal);
-    }catch(e){
-      if(trabalho.cancelado)return;
-      if(!origemAtual)origemAtual=cacheLer('radar-ultima-origem',7*24*60*60*1000);
-    }
-
-    // 2) Reaproveita lugares já carregados na tela/cache compatíveis com a categoria e região!
-    let baseReaproveitada=lerLugaresReaproveitaveis(cat.id,origemAtual,pedido);
-    let achados=baseReaproveitada;
-    let usouReaproveitados=false;
-
-    if(baseReaproveitada.length>=5&&(!cidadeAlvo||Core.mesmaRegiao(origemAtual,cidadeAlvo))){
-      usouReaproveitados=true;
-      trabalho.detalhe(`Reaproveitando ${baseReaproveitada.length} lugares reais de ${cat.nome} já achados em ${origemAtual?origemAtual.nome:cidadeAlvo}…`);
-    }else if(origemAtual){
-      trabalho.detalhe(`Buscando lugares reais de ${cat.nome} perto de ${origemAtual.nome} (raio adaptativo)…`);
+    trabalho.etapa(1,cidadeAlvo
+      ?'Geocodificando ponto de partida: '+cidadeAlvo+'…'
+      :'Verificando sua localização ou ponto de partida…');
+    let origemAtual=null;
+    if(cidadeAlvo){
       try{
-        const novos=await buscarCategoria(cat,origemAtual,{
-          sinal:trabalho.sinal,
-          raios:[5000,12000,25000],
-          minQtd:5,
-          aoAmpliar:raio=>trabalho.detalhe(`Ampliando busca de ${cat.nome} para ${(raio/1000).toFixed(0)} km…`)
-        });
-        if(trabalho.cancelado)return;
-        achados=Core.filtrarLugaresPorCategoria(Core.deduplicarLugares([...novos,...baseReaproveitada]),cat.id,pedido);
+        origemAtual=await resolverOrigem(cidadeAlvo,trabalho.sinal);
       }catch(e){
         if(trabalho.cancelado)return;
-        // Se a busca nova falhar, segue com os lugares já carregados sem parar!
-        achados=baseReaproveitada;
-        if(achados.length){
-          usouReaproveitados=true;
-          trabalho.detalhe(`Serviço do mapa instável — usando os ${achados.length} lugares reais já carregados.`);
-        }
+        // Se geocodificação no navegador falhar (CORS/limite), o servidor (/api/ia) geocodifica cidadeAlvo!
+        origemAtual=(origem&&Core.mesmaRegiao(origem,cidadeAlvo))?origem:null;
       }
+    }else if(origem&&origem.lat!=null){
+      origemAtual=origem;
+    }else{
+      const origemSalva=cacheLer('radar-ultima-origem',7*24*60*60*1000);
+      if(origemSalva&&origemSalva.lat!=null)origemAtual=origemSalva;
     }
 
-    // Garante filtro estrito (motel = só motel) e ordena por comodidades confirmadas + distância
-    const ordenados=Core.filtrarLugaresPorCategoria(achados,cat.id,pedido).sort((a,b)=>{
+    // Reaproveita apenas lugares locais da mesma região (sem travar no Overpass do navegador, já que /api/ia faz a descoberta progressiva 12 -> 25 -> 50 -> 100 km com failover no servidor!)
+    let baseLocal=origemAtual?lerLugaresReaproveitaveis(cat.id,origemAtual,pedido):[];
+    if(limiteKm){
+      baseLocal=baseLocal.filter(l=>l.distanciaKm!=null&&l.distanciaKm<=limiteKm);
+    }
+
+    const destinoTexto=origemAtual?origemAtual.nome:cidadeAlvo;
+    trabalho.etapa(1,limiteKm
+      ?`Buscando ${cat.nome} dentro de até ${Core.formatarKm(limiteKm)} em ${destinoTexto||'sua região'}…`
+      :`Buscando ${cat.nome} com ampliação progressiva (${raiosPlano.map(r=>r+' km').join(' → ')}) a partir de ${destinoTexto||'referência Brasil'}…`);
+
+    const resp=await chamarIA(
+      {
+        tarefa:'livre',
+        pedido,
+        interpretado:ent,
+        limiteKm,
+        raioUsadoKm:raiosPlano[0],
+        cidade:cidadeAlvo,
+        origem:origemAtual,
+        memoriaUsuario:Rec?Rec.lerMemoria():null,
+        companhia:ent.companhia||$('companhia').value,
+        destino:destinoTexto,
+        lugares:baseLocal.slice(0,12)
+      },
+      trabalho,
+      parcial=>{
+        renderResposta(caixa,entendeu+'\n\n'+parcial,{fonte:'🤖 IA escrevendo…',expandida:true});
+      },
+      motivo=>Core.montarFallbackLivre({pedido,interpretado:ent,destino:destinoTexto,lugares:baseLocal,motivo})
+    );
+    if(trabalho.cancelado)return;
+
+    if(resp.origemResolvida&&resp.origemResolvida.lat!=null&&resp.origemResolvida.lon!=null){
+      salvarOrigemBoa(resp.origemResolvida,cidadeAlvo);
+      origemAtual=origem;
+    }
+
+    const descobertos=Array.isArray(resp.lugaresDescobertos)?resp.lugaresDescobertos:[];
+    let ordenados=Core.filtrarLugaresPorCategoria(Core.deduplicarLugares([...descobertos,...baseLocal]),cat.id,pedido);
+    if(limiteKm){
+      ordenados=ordenados.filter(l=>l.distanciaKm!=null&&l.distanciaKm<=limiteKm);
+    }
+    if(origemAtual){
+      ordenados=ordenados.map(l=>({
+        ...l,
+        distanciaKm:l.lat!=null?distKm(origemAtual,{lat:l.lat,lon:l.lon}):l.distanciaKm,
+        rumo:l.lat!=null?rumo(origemAtual,{lat:l.lat,lon:l.lon}):(l.rumo??Math.random()*6.28)
+      }));
+    }
+    const nomesConf=new Set((resp.evidencias||[]).filter(e=>e.confirmado&&e.confirmado.length>0).map(e=>Core.normalizarTexto(e.nome)));
+    ordenados.sort((a,b)=>{
+      const ca=nomesConf.has(Core.normalizarTexto(a.nome))?1:0;
+      const cb=nomesConf.has(Core.normalizarTexto(b.nome))?1:0;
+      if(cb!==ca)return cb-ca;
       const pa=ent.comodidades.filter(c=>(a.comodidades||[]).includes(c)).length;
       const pb=ent.comodidades.filter(c=>(b.comodidades||[]).includes(c)).length;
-      return pb-pa||((a.distanciaKm??99)-(b.distanciaKm??99));
+      if(pb!==pa)return pb-pa;
+      return (a.distanciaKm??999)-(b.distanciaKm??999);
     });
 
     if(ordenados.length){
+      if(origemAtual)salvarVarreduraBoa(cat.id,origemAtual,ordenados);
       lugares=ordenados;
       iniciarRevelacao();
       mostrar(cat);
       if(window.__radar3d)window.__radar3d.lugares();
     }
 
-    const previa=ordenados.length
-      ?`✅ ${usouReaproveitados?'Reaproveitando':'Achei'} ${ordenados.length} lugares reais de ${cat.nome} (lista completa abaixo). Mais relevantes:\n`
-        +ordenados.slice(0,5).map((l,i)=>(i+1)+'. '+l.nome+(l.distanciaKm!=null?' — '+l.distanciaKm.toFixed(1).replace('.',',')+' km':'')
-          +(l.comodidades&&l.comodidades.length?' · confirmado no mapa: '+l.comodidades.join(', '):'')).join('\n')
-      :'ℹ️ Mapa não retornou novos lugares agora; consultando fontes reais na web para responder.';
+    const qtdConf=Array.isArray(resp.evidencias)?resp.evidencias.filter(e=>e.confirmado&&e.confirmado.length>0).length:0;
+    const raiosTxt=Array.isArray(resp.raiosConsultados)&&resp.raiosConsultados.length
+      ?resp.raiosConsultados.map(r=>r+' km').join(' → ')
+      :(resp.raioUsadoKm?Core.formatarKm(resp.raioUsadoKm):'');
+    const previa=qtdConf
+      ?`✅ ${qtdConf} lugar(es) confirmaram "${ent.comodidades.join(', ')}" em fonte real`
+        +(raiosTxt?' (raio: '+raiosTxt+')':'')
+        +(Array.isArray(resp.sitesVerificados)&&resp.sitesVerificados.length?' · '+resp.sitesVerificados.length+' site(s) oficial(is) conferido(s)':'')+'.'
+      :(ordenados.length
+        ?`✅ ${ordenados.length} lugar(es) reais de ${cat.nome} analisados`+(raiosTxt?' (raio: '+raiosTxt+')':'')+'.'
+        :(limiteKm
+          ?`⚠️ Nenhum lugar de ${cat.nome} confirmou dentro do limite de até ${Core.formatarKm(limiteKm)}.`
+          :`ℹ️ Busca concluída até ${raiosTxt||'100 km'} em fontes reais.`));
 
-    caixaTrabalhando(caixa,entendeu+'\n'+previa);
-    trabalho.etapa(2,'Procurando na web: sites oficiais, guias e avaliações públicas…');
-
-    const destinoTexto=origemAtual?origemAtual.nome:cidadeAlvo;
-    const resp=await chamarIA(
-      {
-        tarefa:'livre',pedido,interpretado:ent,
-        companhia:ent.companhia||$('companhia').value,
-        destino:destinoTexto,
-        lugares:ordenados.slice(0,10)
-      },
-      trabalho,
-      parcial=>{
-        renderResposta(caixa,entendeu+'\n'+previa+'\n\n'+parcial,{fonte:'🤖 IA escrevendo…',expandida:true});
-      },
-      motivo=>Core.montarFallbackLivre({pedido,interpretado:ent,destino:destinoTexto,lugares:ordenados,motivo})
-    );
-    if(trabalho.cancelado)return;
+    const blocoEv=Rec?Rec.criarBlocoEvidenciasBusca(resp.evidencias,resp.fontesWeb,{
+      limiteKm,
+      atributosPedidos:ent.comodidades,
+      aoAmpliarRaio:()=>buscarLivre({ignorarLimiteKm:true})
+    }):null;
 
     const rotuloFonte=resp.contingencia
-      ?'🗺️ Dados reais do OpenStreetMap (contingência — IA indisponível agora)'
+      ?'🔎 Verificação real ('+(resp.fonte||'Sites oficiais + Web + Mapa')+')'
       :'🤖 IA ('+(resp.fonte||'Radar')+(resp.cache?', resposta em cache':'')+')';
     renderResposta(caixa,entendeu+'\n'+previa+'\n\n'+resp.texto,{
       fonte:rotuloFonte,
+      blocoExtra:blocoEv,
       lugaresAcoes:selecionarLugaresCitados(ordenados,resp.texto,5)
     });
-    trabalho.concluir(resp.contingencia
-      ?'Resumo pronto com os dados reais do mapa logo acima.'
-      :'Recomendação pronta — lugares e fontes logo acima.');
+    trabalho.concluir(qtdConf
+      ?`Pronto: ${qtdConf} lugar(es) confirmados com fonte real.`
+      :'Recomendação pronta com fontes reais conferidas.');
   }catch(e){
     if(trabalho.cancelado){renderResposta(caixa,entendeu+'\nProcura cancelada por você. Os lugares já achados continuam na lista abaixo.',{fonte:'Cancelado'});return;}
-    // Última linha de defesa: nunca deixa tela vazia se houver lugares reais
     const reserva=lerLugaresReaproveitaveis(cat.id,origem,pedido);
     const textoReserva=Core.montarFallbackLivre({pedido,interpretado:ent,destino:cidadeAlvo,lugares:reserva,motivo:mensagemErro(e)});
     renderResposta(caixa,entendeu+'\n\n'+textoReserva,{
@@ -1873,44 +2037,55 @@ async function pedirIdeias(){
 }
 
 async function pedirComparacao(){
+  const Rec=window.RadarRecursos;
   const caixa=$('ideiasResultado');
-  if(compararSel.length!==2){renderResposta(caixa,'Marque 2 lugares em “Comparar” nos cartões abaixo e toque de novo.',{fonte:'Comparação'});return;}
-  let dois=compararSel.map(i=>lugares[i]).filter(Boolean);
+  if(compararSel.length<2||compararSel.length>3){
+    renderResposta(caixa,'Marque 2 ou 3 lugares em “Comparar” nos cartões abaixo e toque de novo.',{fonte:'Comparação (2–3 lugares)'});
+    return;
+  }
+  let selecionados=compararSel.map(i=>lugares[i]).filter(Boolean).slice(0,3);
   const pedidoIdeia=$('ideiaPedido').value.trim();
   const querMotelExplicito=Core.ehPedidoMotel(pedidoIdeia,null);
   if(querMotelExplicito){
-    dois=dois.filter(Core.ehMotelEstrito);
-    if(dois.length<2){
-      renderResposta(caixa,'Quando o pedido for motel, marque 2 motéis reais para comparar.',{fonte:'Comparação'});
+    selecionados=selecionados.filter(Core.ehMotelEstrito);
+    if(selecionados.length<2){
+      renderResposta(caixa,'Quando o pedido for motel, marque 2 ou 3 motéis reais para comparar.',{fonte:'Comparação'});
       return;
     }
   }
-  const catComp=dois.every(x=>x.categoriaId===dois[0].categoriaId)?dois[0].categoriaId:'';
+  const nomesTit=selecionados.map(x=>x.nome).join(' × ');
+  const catComp=selecionados.every(x=>x.categoriaId===selecionados[0].categoriaId)?selecionados[0].categoriaId:'';
   const trabalho=iniciarTrabalhoIA({
-    titulo:'comparando dois lugares',
-    etapas:['Conferindo os dois lugares (mapa + site oficial)','Comparando item a item','Montando o veredito'],
-    mapaFases:{web:0,conferindo:0,montando:2},
-    detalheInicial:'Comparando '+dois[0].nome+' × '+dois[1].nome+'…'
+    titulo:'comparando '+selecionados.length+' lugares',
+    etapas:['Conferindo sites oficiais e avaliações','Comparando item a item','Montando o veredito'],
+    mapaFases:{site:0,web:0,conferindo:1,montando:2},
+    detalheInicial:'Comparando '+nomesTit+'…'
   });
-  caixaTrabalhando(caixa,'⚖️ '+dois[0].nome+' × '+dois[1].nome);
-  caixa.scrollIntoView({behavior:'smooth',block:'center'});
+  caixaTrabalhando(caixa,'⚖️ '+nomesTit);
+  if(Rec){Rec.abrirAba('comparar');Rec.renderCompararPainel();}
   try{
     const resp=await chamarIA(
-      {tarefa:'comparar',lugares:dois,companhia:$('companhia').value,interpretado:catComp?{categoria:catComp}:undefined},
+      {tarefa:'comparar',pedido:pedidoIdeia,destino:origem?origem.nome:'',lugares:selecionados,companhia:$('companhia').value,interpretado:catComp?{categoria:catComp}:undefined},
       trabalho,
-      parcial=>{renderResposta(caixa,parcial,{fonte:'🤖 IA comparando '+dois[0].nome+' × '+dois[1].nome+'…',expandida:true});},
-      motivo=>Core.montarFallbackComparar({lugares:dois,companhia:$('companhia').value,motivo})
+      parcial=>{renderResposta(caixa,parcial,{fonte:'🤖 IA comparando '+nomesTit+'…',expandida:true});},
+      motivo=>Core.montarFallbackComparar({lugares:selecionados,companhia:$('companhia').value,motivo})
     );
     if(trabalho.cancelado)return;
     const rotulo=resp.contingencia
-      ?'🗺️ Comparação com dados reais do mapa (contingência)'
-      :'🤖 IA ('+(resp.fonte||'Radar')+') — '+dois[0].nome+' × '+dois[1].nome;
-    renderResposta(caixa,resp.texto,{fonte:rotulo,lugaresAcoes:dois});
-    trabalho.concluir('Comparação pronta logo acima.');
+      ?'⚖️ Comparação real ('+(resp.fonte||'Sites + Mapa')+') — '+nomesTit
+      :'🤖 IA ('+(resp.fonte||'Radar')+') — '+nomesTit;
+    renderResposta(caixa,resp.texto,{fonte:rotulo,lugaresAcoes:selecionados});
+    if(Rec){
+      Rec.renderCompararPainel(resp.evidencias,resp.texto);
+      const hubEl=$('painelHub');
+      if(hubEl)hubEl.scrollIntoView({behavior:'smooth',block:'start'});
+    }
+    trabalho.concluir('Comparação lado a lado pronta.');
   }catch(e){
     if(trabalho.cancelado){renderResposta(caixa,'Comparação cancelada por você.',{fonte:'Cancelado'});return;}
-    const txt=Core.montarFallbackComparar({lugares:dois,companhia:$('companhia').value,motivo:mensagemErro(e)});
-    renderResposta(caixa,txt,{fonte:'🗺️ Dados reais do mapa (contingência)',lugaresAcoes:dois});
+    const txt=Core.montarFallbackComparar({lugares:selecionados,companhia:$('companhia').value,motivo:mensagemErro(e)});
+    renderResposta(caixa,txt,{fonte:'🗺️ Dados reais do mapa (contingência)',lugaresAcoes:selecionados});
+    if(Rec)Rec.renderCompararPainel(null,txt);
     trabalho.concluir('Comparação exibida com os dados reais do mapa.');
   }
 }
@@ -1918,7 +2093,7 @@ async function pedirComparacao(){
 $('btnBuscar').onclick=()=>buscar();
 $('btnIdeias').onclick=pedirIdeias;
 $('btnComparar').onclick=pedirComparacao;
-$('btnLivre').onclick=buscarLivre;
+$('btnLivre').onclick=()=>buscarLivre();
 $('livre').addEventListener('keydown',e=>{if(e.key==='Enter')buscarLivre();});
 document.querySelectorAll('.exemplos button').forEach(b=>b.onclick=()=>{$('livre').value=b.dataset.ex;buscarLivre();});
 
@@ -1965,9 +2140,17 @@ $('btnRoteiro').onclick=async()=>{
     const rotulo=resp.contingencia
       ?'🗺️ Roteiro montado com dados reais do OpenStreetMap (contingência)'
       :'🤖 IA ('+(resp.fonte||'Radar')+') — Roteiro em '+nomeDestino;
+    const citadosRoteiro=selecionarLugaresCitados(baseFinal,resp.texto,5);
+    const barraRoteiro=window.RadarRecursos?window.RadarRecursos.criarBarraRoteiroExtras(
+      'Roteiro em '+nomeDestino+' ('+clima+')',
+      resp.texto,
+      citadosRoteiro,
+      {aoTrocarFechado:()=>{$('troca').value='uma parada fechou ou está lotada, troque por outro lugar aberto';$('btnTroca').click();}}
+    ):null;
     renderResposta(caixa,resp.texto,{
       fonte:rotulo,
-      lugaresAcoes:selecionarLugaresCitados(baseFinal,resp.texto,5)
+      blocoExtra:barraRoteiro,
+      lugaresAcoes:citadosRoteiro
     });
     trabalho.concluir(resp.contingencia
       ?'Roteiro montado com os lugares reais do mapa logo acima.'
@@ -2025,6 +2208,27 @@ $('btnTroca').onclick=async()=>{
     trabalho.concluir('Sugestão exibida com os dados reais do mapa.');
   }finally{$('btnTroca').disabled=false;}
 };
+
+/* ===== Inicialização da Central Inteligente (Pacotes 1, 2, 5) ===== */
+if(window.RadarRecursos){
+  window.RadarRecursos.init({
+    getOrigem:()=>origem,
+    getCompararSel:()=>compararSel,
+    getLugaresComparacao:()=>compararSel.map(i=>lugares[i]).filter(Boolean).slice(0,3),
+    limparComparacao:()=>{compararSel=[];mostrar(CATS.find(c=>c.id===catAtiva));},
+    reRenderLugares:()=>mostrar(CATS.find(c=>c.id===catAtiva)),
+    coletarTodosLugares:()=>lerLugaresReaproveitaveis(null,origem,''),
+    resolverOrigemAtual:()=>resolverOrigem($('cidade').value.trim(),null),
+    buscarCategoriaPorId:(id,o,opts)=>{
+      const cat=CATS.find(c=>c.id===id);
+      return cat?buscarCategoria(cat,o,opts):Promise.resolve([]);
+    },
+    executarBuscaLivre:()=>buscarLivre(),
+    executarComparacao:()=>pedirComparacao(),
+    iniciarTrabalhoIA,
+    chamarIA
+  });
+}
 </script>
 </body>
 </html>

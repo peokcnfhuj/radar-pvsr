@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node server.cjs",
     "start": "node server.cjs",
-    "build": "node --check api/ia.js && node --check assets/radar-core.js && node --check assets/radar-gps-core.js && node --check assets/radar-gps.js",
-    "lint": "node --check api/ia.js && node --check assets/radar-core.js && node --check assets/radar-gps-core.js && node --check assets/radar-gps.js"
+    "build": "node --check api/ia.js && node --check assets/radar-core.js && node --check assets/radar-gps-core.js && node --check assets/radar-gps.js && node --check assets/radar-recursos.js",
+    "lint": "node --check api/ia.js && node --check assets/radar-core.js && node --check assets/radar-gps-core.js && node --check assets/radar-gps.js && node --check assets/radar-recursos.js"
   }
 }

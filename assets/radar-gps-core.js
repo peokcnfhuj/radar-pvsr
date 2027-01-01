@@ -571,43 +571,234 @@
     return Number(clamp(Math.pow(2, refZ - z) * mult, 1.35, 8.2).toFixed(3));
   }
 
-  // Preenche visualmente lacunas onde o OSM não mapeou casas/lojas/prédios ao longo dos dois lados da rota real
-  // em 4 fileiras de profundidade urbana (enche 100% da largura tanto no celular quanto no desktop 1920x959, sem nomes/endereços inventados!)
-  function gerarCenarioCorredorRota3D({ coordsRota, centro, reaisExistentes, viasProximas, maxEdificacoes, maxArvores } = {}) {
+  // Suaviza vértices de curvas fechadas em coordenadas locais (metros) com arco contínuo,
+  // mantendo largura da pista e da faixa azul 100% uniforme ("gorda") sem afinar nem dobrar em curvas e esquinas
+  function suavizarCurvasRotaLocal(pts, raioM) {
+    if (!Array.isArray(pts) || pts.length < 3) return Array.isArray(pts) ? pts.slice() : [];
+    const raio = Math.max(3, Number(raioM) || 7.0);
+
+    // 1) Remove micro-vértices redundantes (< 2.4m) que causam dobra na fita larga
+    const limpos = [pts[0]];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const prev = limpos[limpos.length - 1];
+      if (Math.hypot(pts[i].x - prev.x, pts[i].z - prev.z) >= 2.4) {
+        limpos.push(pts[i]);
+      }
+    }
+    const ultimo = pts[pts.length - 1];
+    if (Math.hypot(ultimo.x - limpos[limpos.length - 1].x, ultimo.z - limpos[limpos.length - 1].z) >= 0.4) {
+      limpos.push(ultimo);
+    }
+    if (limpos.length < 3) return limpos;
+
+    // 2) Insere arco suave (Bézier quadrática) em curvas >= 20° para largura viária constante em toda esquina
+    const out = [limpos[0]];
+    for (let i = 1; i < limpos.length - 1; i++) {
+      const pPrev = limpos[i - 1];
+      const p = limpos[i];
+      const pNext = limpos[i + 1];
+      const d1 = Math.hypot(p.x - pPrev.x, p.z - pPrev.z);
+      const d2 = Math.hypot(pNext.x - p.x, pNext.z - p.z);
+      if (d1 < 1.5 || d2 < 1.5) {
+        out.push(p);
+        continue;
+      }
+      const u1x = (p.x - pPrev.x) / d1, u1z = (p.z - pPrev.z) / d1;
+      const u2x = (pNext.x - p.x) / d2, u2z = (pNext.z - p.z) / d2;
+      const dot = clamp(u1x * u2x + u1z * u2z, -1, 1);
+      const ang = Math.acos(dot); // 0 = reto, PI/2 = 90 graus
+      if (ang < 0.34 || ang > 2.82) {
+        out.push(p);
+        continue;
+      }
+      const recuo = Math.min(raio * Math.tan(ang * 0.5), d1 * 0.42, d2 * 0.42, 13.5);
+      if (recuo < 1.2) {
+        out.push(p);
+        continue;
+      }
+      const pIn = { x: p.x - u1x * recuo, z: p.z - u1z * recuo };
+      const pOut = { x: p.x + u2x * recuo, z: p.z + u2z * recuo };
+      const passosArco = ang > 0.9 ? 5 : 3;
+      for (let k = 0; k <= passosArco; k++) {
+        const t = k / passosArco;
+        const omt = 1 - t;
+        out.push({
+          x: omt * omt * pIn.x + 2 * omt * t * p.x + t * t * pOut.x,
+          z: omt * omt * pIn.z + 2 * omt * t * p.z + t * t * pOut.z
+        });
+      }
+    }
+    out.push(limpos[limpos.length - 1]);
+    return out;
+  }
+
+  // Raio diagonal conservador da edificação (incluindo calçada/jardim) para garantir ZERO invasão no leito viário
+  function calcularRaioConservadorEdificacao(ed) {
+    const larg = Number(ed && ed.largura) || 10;
+    const prof = Number(ed && ed.profundidade) || 9;
+    const mult = (ed && ed.tipo === 'casa') ? 1.14 : 1.10;
+    return Math.hypot(larg, prof) * 0.5 * mult;
+  }
+
+  // Índice espacial rápido (em metros locais) de TODOS os segmentos da rota + vias reais próximas + extensões de cruzamentos
+  // para validar colisão de qualquer prédio/casa/árvore/poste em < 0.01ms e impedir 100% qualquer objeto no meio da rua!
+  function construirIndiceSegmentosVias(viasProximas, coordsRota, centro, raioMaxM) {
+    const raioMax = Number.isFinite(raioMaxM) ? raioMaxM : 680;
+    if (!centro || !numeroValido(centro.lat) || !numeroValido(centro.lon)) {
+      return { refLat: 0, refLon: 0, kx: 111320, ky: 111320, segs: [] };
+    }
+    const refLat = Number(centro.lat);
+    const refLon = Number(centro.lon);
+    const kx = 111320 * Math.cos(refLat * Math.PI / 180);
+    const ky = 111320;
+    const segs = [];
+
+    const addSeg = (ax, ay, bx, by, halfW, ehRota) => {
+      const dx = bx - ax, dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      if (len2 < 0.25) return;
+      const minX = ax < bx ? ax : bx;
+      const maxX = ax > bx ? ax : bx;
+      const minY = ay < by ? ay : by;
+      const maxY = ay > by ? ay : by;
+      if (maxX < -raioMax || minX > raioMax || maxY < -raioMax || minY > raioMax) return;
+      segs.push({ ax, ay, bx, by, dx, dy, len2, minX, maxX, minY, maxY, halfW, ehRota: !!ehRota });
+    };
+
+    // 1) Segmentos da rota real + extensão atrás do início (120m) + proteção reta de cruzamentos em curvas >= 30°
+    if (Array.isArray(coordsRota) && coordsRota.length >= 2) {
+      const rotaLocal = [];
+      for (const c of coordsRota) {
+        if (!Array.isArray(c) || c.length < 2) continue;
+        rotaLocal.push({ x: (Number(c[0]) - refLon) * kx, y: (Number(c[1]) - refLat) * ky });
+      }
+      if (rotaLocal.length >= 2) {
+        const d0x = rotaLocal[1].x - rotaLocal[0].x;
+        const d0y = rotaLocal[1].y - rotaLocal[0].y;
+        const d0L = Math.hypot(d0x, d0y);
+        if (d0L > 0.1) {
+          addSeg(
+            rotaLocal[0].x - (d0x / d0L) * 120,
+            rotaLocal[0].y - (d0y / d0L) * 120,
+            rotaLocal[0].x,
+            rotaLocal[0].y,
+            8.2,
+            true
+          );
+        }
+        for (let i = 0; i < rotaLocal.length - 1; i++) {
+          addSeg(rotaLocal[i].x, rotaLocal[i].y, rotaLocal[i + 1].x, rotaLocal[i + 1].y, 8.2, true);
+          // Em curvas/esquinas (>= 30°), protege também a continuação em frente do cruzamento (45m) para a rua NUNCA parecer sem saída!
+          if (i > 0) {
+            const p0 = rotaLocal[i - 1], p1 = rotaLocal[i], p2 = rotaLocal[i + 1];
+            const l1 = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+            const l2 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+            if (l1 > 4 && l2 > 4) {
+              const u1x = (p1.x - p0.x) / l1, u1y = (p1.y - p0.y) / l1;
+              const u2x = (p2.x - p1.x) / l2, u2y = (p2.y - p1.y) / l2;
+              if (u1x * u2x + u1y * u2y < 0.86) {
+                addSeg(p1.x, p1.y, p1.x + u1x * 46, p1.y + u1y * 46, 7.2, false);
+                addSeg(p1.x, p1.y, p1.x - u2x * 36, p1.y - u2y * 36, 7.2, false);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 2) Todas as vias reais do mapa vetorial (suporta [{coords, halfW}] ou legado [[lon, lat], ...])
+    for (const via of (Array.isArray(viasProximas) ? viasProximas : [])) {
+      if (!via) continue;
+      const coords = Array.isArray(via) ? via : via.coords;
+      const halfW = (!Array.isArray(via) && Number.isFinite(via.halfW)) ? via.halfW : 6.6;
+      if (!Array.isArray(coords) || coords.length < 2) continue;
+      for (let i = 0; i < coords.length - 1; i++) {
+        const a = coords[i], b = coords[i + 1];
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length < 2 || b.length < 2) continue;
+        addSeg(
+          (Number(a[0]) - refLon) * kx,
+          (Number(a[1]) - refLat) * ky,
+          (Number(b[0]) - refLon) * kx,
+          (Number(b[1]) - refLat) * ky,
+          halfW,
+          false
+        );
+      }
+    }
+
+    return { refLat, refLon, kx, ky, segs };
+  }
+
+  // Retorna true se o ponto + raioObjM invadir ou encostar no leito de qualquer rua ou rota no índice
+  function pontoColideComVias(pt, raioObjM, indice, folgaExtraM) {
+    if (!pt || !indice || !indice.segs || !indice.segs.length) return false;
+    const x = (Number(pt.lon) - indice.refLon) * indice.kx;
+    const y = (Number(pt.lat) - indice.refLat) * indice.ky;
+    const extra = Number.isFinite(folgaExtraM) ? folgaExtraM : 2.2;
+    for (let i = 0; i < indice.segs.length; i++) {
+      const s = indice.segs[i];
+      const lim = s.halfW + raioObjM + extra;
+      if (x < s.minX - lim || x > s.maxX + lim || y < s.minY - lim || y > s.maxY + lim) continue;
+      const t = Math.max(0, Math.min(1, ((x - s.ax) * s.dx + (y - s.ay) * s.dy) / s.len2));
+      const px = s.ax + t * s.dx - x;
+      const py = s.ay + t * s.dy - y;
+      if (px * px + py * py < lim * lim) return true;
+    }
+    return false;
+  }
+
+  // Filtra edificações reais (OSM/tiles) descartando qualquer uma que invada o leito viário ou a rota
+  function filtrarEdificacoesForaDasVias(edificacoes, indice) {
+    if (!Array.isArray(edificacoes) || !edificacoes.length) return [];
+    if (!indice || !indice.segs || !indice.segs.length) return edificacoes;
+    const out = [];
+    for (const ed of edificacoes) {
+      if (!ed || !numeroValido(ed.lat) || !numeroValido(ed.lon)) continue;
+      const raio = calcularRaioConservadorEdificacao(ed);
+      if (!pontoColideComVias(ed, raio, indice, 1.4)) {
+        out.push(ed);
+      }
+    }
+    return out;
+  }
+
+  // Preenche visualmente o entorno urbano em TODO o campo visível (0..520m: perto + médio alcance) sem nomes/endereços inventados,
+  // validando rigorosamente distância contra a rota e TODAS as vias reais (ZERO prédios/casas/árvores no meio da rua!)
+  function gerarCenarioCorredorRota3D({ coordsRota, centro, headingAtual, reaisExistentes, viasProximas, maxEdificacoes, maxArvores, indiceVias } = {}) {
     if (!Array.isArray(coordsRota) || coordsRota.length < 2 || !centro || !numeroValido(centro.lat) || !numeroValido(centro.lon)) {
       return { edificacoes: [], arvores: [] };
     }
-    const limEd = maxEdificacoes || 220;
+    const limEd = maxEdificacoes || 340;
+    const limPerto = Math.round(limEd * 0.42);
     const limArv = maxArvores || 96;
     const refLat = Number(centro.lat);
+    const refLon = Number(centro.lon);
     const kx = 111320 * Math.cos(refLat * Math.PI / 180);
     const ky = 111320;
 
-    // Lista de ocupação inicial com todas as edificações reais do OSM (nunca sobrepõe prédio real)
+    const indice = indiceVias || construirIndiceSegmentosVias(viasProximas, coordsRota, centro, 680);
+
+    // Lista de ocupação inicial com todas as edificações reais válidas (em metros locais para colisão O(1) super leve)
     const ocupados = [];
     for (const r of (Array.isArray(reaisExistentes) ? reaisExistentes : [])) {
       if (!r || !numeroValido(r.lat) || !numeroValido(r.lon)) continue;
       ocupados.push({
-        lat: Number(r.lat),
-        lon: Number(r.lon),
-        r: Math.max(r.largura || 10, r.profundidade || 10) * 0.50
+        x: (Number(r.lon) - refLon) * kx,
+        y: (Number(r.lat) - refLat) * ky,
+        r: calcularRaioConservadorEdificacao(r)
       });
     }
 
-    const colideOcupado = (lat, lon, raio) => {
-      for (const oc of ocupados) {
-        const dx = (lon - oc.lon) * kx;
-        const dy = (lat - oc.lat) * ky;
-        const minD = oc.r + raio + 1.5;
+    const colideOcupado = (x, y, raio, espacamento) => {
+      const gap = espacamento != null ? espacamento : 2.2;
+      for (let i = 0; i < ocupados.length; i++) {
+        const oc = ocupados[i];
+        const minD = oc.r + raio + gap;
+        const dx = x - oc.x;
+        if (dx > minD || dx < -minD) continue;
+        const dy = y - oc.y;
+        if (dy > minD || dy < -minD) continue;
         if (dx * dx + dy * dy < minD * minD) return true;
-      }
-      return false;
-    };
-
-    const vias = Array.isArray(viasProximas) ? viasProximas : [];
-    const colideViaTransversal = (pt, margemM) => {
-      for (const vCoords of vias) {
-        if (distanciaParaRotaMetros(pt, vCoords) < margemM) return true;
       }
       return false;
     };
@@ -615,23 +806,27 @@
     const edificacoes = [];
     const arvores = [];
 
-    // Estende 2 passos atrás do início da rota (fora do cone da câmera) para preencher os cantos inferiores esquerdo/direito no desktop e celular
-    const subBase = subdividirRotaMetros(coordsRota, 14.0);
+    // Estende 4 passos atrás do início da rota (até 60m atrás) para manter os dois lados cheios até a borda inferior da tela
+    const subBase = subdividirRotaMetros(coordsRota, 15.0);
     const p0 = { lon: subBase[0][0], lat: subBase[0][1] };
     const pLook = subBase[Math.min(2, subBase.length - 1)];
     const brgIni = calcularBearing(p0, { lon: pLook[0], lat: pLook[1] });
     const brgTras = (brgIni + 180) % 360;
-    const back2 = deslocarPontoMetros(p0, brgTras, 28);
-    const back1 = deslocarPontoMetros(p0, brgTras, 14);
-    const subCoords = [[back2.lon, back2.lat], [back1.lon, back1.lat], ...subBase];
+    const subCoords = [
+      deslocarPontoMetros(p0, brgTras, 56),
+      deslocarPontoMetros(p0, brgTras, 42),
+      deslocarPontoMetros(p0, brgTras, 28),
+      deslocarPontoMetros(p0, brgTras, 14)
+    ].map(p => [p.lon, p.lat]).concat(subBase);
 
-    const tentarAdicionar = ({ id, pt, largura, profundidade, altura, rotRad, tipo, semente, margemRota }) => {
+    const tentarAdicionar = ({ id, pt, largura, profundidade, altura, rotRad, tipo, semente, folgaVia, espacamento }) => {
       if (edificacoes.length >= limEd) return false;
-      const raio = Math.max(largura, profundidade) * 0.50;
-      if (distanciaParaRotaMetros(pt, coordsRota) < raio + margemRota) return false;
-      if (colideViaTransversal(pt, raio + 5.0)) return false;
-      if (colideOcupado(pt.lat, pt.lon, raio)) return false;
-      ocupados.push({ lat: pt.lat, lon: pt.lon, r: raio });
+      const raio = calcularRaioConservadorEdificacao({ largura, profundidade, tipo });
+      if (pontoColideComVias(pt, raio, indice, folgaVia != null ? folgaVia : 2.4)) return false;
+      const x = (pt.lon - refLon) * kx;
+      const y = (pt.lat - refLat) * ky;
+      if (colideOcupado(x, y, raio, espacamento)) return false;
+      ocupados.push({ x, y, r: raio });
       edificacoes.push({
         id,
         lat: pt.lat,
@@ -647,62 +842,50 @@
       return true;
     };
 
-    // Amostra em 4 fileiras de profundidade nos DOIS lados da avenida (até 360m do carro), priorizando proximidade ao carro
+    // 1) ANEL PRÓXIMO AO LONGO DA ROTA (0..260m): lojas com vitrine/toldo e casas na fileira 1 (avenida aberta e legível!), prédios coloridos e casas nas fileiras 2 e 3
     const passos = [];
     for (let i = 0; i < subCoords.length - 1; i++) {
       const a = { lon: subCoords[i][0], lat: subCoords[i][1] };
       const b = { lon: subCoords[i + 1][0], lat: subCoords[i + 1][1] };
-      const distCentro = haversineMetros(centro, a);
-      if (!Number.isFinite(distCentro) || distCentro > 360) continue;
-      const dEast = (b.lon - a.lon) * kx;
-      const dNorth = (b.lat - a.lat) * ky;
-      if (Math.hypot(dEast, dNorth) < 2) continue;
-      passos.push({ idx: i, a, brg: calcularBearing(a, b), distCentro, atras: i < 2 });
+      const dxC = (a.lon - refLon) * kx;
+      const dyC = (a.lat - refLat) * ky;
+      const distCentro = Math.hypot(dxC, dyC);
+      if (!Number.isFinite(distCentro) || distCentro > 480) continue;
+      if (Math.hypot((b.lon - a.lon) * kx, (b.lat - a.lat) * ky) < 2) continue;
+      passos.push({ idx: i, a, brg: calcularBearing(a, b), distCentro, atras: i < 4 });
     }
-    // Prioriza os trechos mais próximos ao carro para que o entorno imediato encha primeiro em 100% da largura!
     passos.sort((pA, pB) => pA.distCentro - pB.distCentro);
 
     for (const p of passos) {
-      const { idx: passoIdx, a, brg, atras } = p;
+      if (edificacoes.length >= limPerto) break;
+      const { idx: passoIdx, a, brg, atras, distCentro } = p;
+      const passoDist = distCentro > 220 ? 2 : 1;
+      if (passoIdx % passoDist !== 0) continue;
       for (const lado of [-1, 1]) {
         const hash = Math.abs(Math.sin(Math.round(a.lat * 10000) * 12.9898 + Math.round(a.lon * 10000) * 78.233 + lado * 37.17));
         const brgPerp = (brg + (lado > 0 ? 90 : 270)) % 360;
-        // Frente local (+Z) apontando EXATAMENTE de volta para a pista (toldos e vitrines sempre virados para a rua dos dois lados!)
         const brgParaRua = (brgPerp + 180) % 360;
         const rotFrenteRua = Math.PI - (brgParaRua * Math.PI) / 180;
 
-        // Árvore 3D na calçada dos dois lados (recuada para não cobrir a rota azul nem as vitrines)
-        if (arvores.length < limArv && ((passoIdx + (lado > 0 ? 1 : 0)) % 2 === 0)) {
-          const ptArv = deslocarPontoMetros(a, brgPerp, (atras ? 9.6 : 7.8) + (hash % 1) * 0.9);
-          if (distanciaParaRotaMetros(ptArv, coordsRota) >= 6.8 && !colideViaTransversal(ptArv, 5.2)) {
+        // Árvore 3D na calçada dos dois lados (estritamente fora do asfalto e de cruzamentos)
+        if (arvores.length < limArv && distCentro < 240 && ((passoIdx + (lado > 0 ? 1 : 0)) % 2 === 0)) {
+          const ptArv = deslocarPontoMetros(a, brgPerp, 9.2 + (hash % 1) * 1.1);
+          if (!pontoColideComVias(ptArv, 1.5, indice, 0.8)) {
             arvores.push({
               lat: ptArv.lat,
               lon: ptArv.lon,
-              escala: Number((0.84 + (hash % 0.26)).toFixed(2))
+              escala: Number((0.84 + (hash % 0.24)).toFixed(2))
             });
           }
         }
 
-        // Fileira 1 colada à calçada: mistura rica de comércios (vitrine+toldo), casas (telhado inclinado) e prédios (janelas)
+        // Fileira 1 junto ao quarteirão (~17m do eixo da via): só casas com telhado e comércios baixos com vitrine/toldo (nunca parede gigante sufocando a pista!)
         const rTipo = (hash * 13.7) % 1;
-        let tipo = 'casa';
-        let largura = 9.4 + (hash % 1) * 2.6;
-        let profundidade = 7.6 + ((hash * 7) % 1) * 2.0;
-        let altura = 5.0 + ((hash * 11) % 1) * 2.1;
-
-        if (rTipo < 0.42) {
-          tipo = 'comercio';
-          largura = 10.2 + (hash % 1) * 2.8;
-          profundidade = 8.0 + ((hash * 7) % 1) * 1.9;
-          altura = 5.6 + ((hash * 11) % 1) * 2.4;
-        } else if (rTipo > 0.78 && !atras) {
-          tipo = 'predio';
-          largura = 11.2 + (hash % 1) * 3.0;
-          profundidade = 9.0 + ((hash * 7) % 1) * 2.4;
-          altura = 12.2 + ((hash * 11) % 1) * 8.0;
-        }
-
-        const offset1 = (atras ? 10.8 : 9.2) + profundidade * 0.5 + (hash % 1) * 1.0;
+        const tipo = rTipo < 0.48 ? 'comercio' : 'casa';
+        const largura = tipo === 'comercio' ? (9.8 + (hash % 1) * 2.6) : (9.0 + (hash % 1) * 2.4);
+        const profundidade = tipo === 'comercio' ? (7.6 + ((hash * 7) % 1) * 1.8) : (7.4 + ((hash * 7) % 1) * 1.8);
+        const altura = tipo === 'comercio' ? (5.4 + ((hash * 11) % 1) * 2.2) : (4.8 + ((hash * 11) % 1) * 2.0);
+        const offset1 = 12.6 + profundidade * 0.55 + (hash % 1) * 1.4;
         const pt1 = deslocarPontoMetros(a, brgPerp, offset1);
         tentarAdicionar({
           id: `c1:${passoIdx}:${lado}`,
@@ -713,17 +896,18 @@
           rotRad: rotFrenteRua,
           tipo,
           semente: Math.floor(hash * 10000),
-          margemRota: 6.6
+          folgaVia: 2.2,
+          espacamento: 2.6
         });
 
-        // Fileira 2 (~27m da pista): casas coloridas e prédios residenciais/comerciais
-        if (edificacoes.length < limEd) {
+        // Fileira 2 (~34m do eixo): mistura viva de prédios com janelas e casas com telhado
+        if (edificacoes.length < limPerto) {
           const h2 = Math.abs(Math.sin(hash * 91.7 + lado * 11.3));
-          const tipo2 = h2 < 0.44 ? 'casa' : (h2 < 0.62 ? 'comercio' : 'predio');
-          const larg2 = tipo2 === 'predio' ? (12.0 + (h2 % 1) * 3.4) : (9.4 + (h2 % 1) * 2.6);
-          const prof2 = tipo2 === 'predio' ? (9.6 + (h2 % 1) * 2.4) : (7.8 + (h2 % 1) * 2.0);
-          const alt2 = tipo2 === 'predio' ? (13.8 + (h2 % 1) * 9.5) : (5.2 + (h2 % 1) * 2.2);
-          const pt2 = deslocarPontoMetros(a, brgPerp, offset1 + 14.8 + (h2 % 1) * 2.8);
+          const tipo2 = h2 < 0.44 ? 'casa' : (h2 < 0.56 ? 'comercio' : 'predio');
+          const larg2 = tipo2 === 'predio' ? (11.6 + (h2 % 1) * 3.2) : (9.2 + (h2 % 1) * 2.4);
+          const prof2 = tipo2 === 'predio' ? (9.4 + (h2 % 1) * 2.2) : (7.6 + (h2 % 1) * 1.8);
+          const alt2 = tipo2 === 'predio' ? (12.8 + (h2 % 1) * 9.5) : (5.0 + (h2 % 1) * 2.1);
+          const pt2 = deslocarPontoMetros(a, brgPerp, offset1 + 17.5 + (h2 % 1) * 3.2);
           tentarAdicionar({
             id: `c2:${passoIdx}:${lado}`,
             pt: pt2,
@@ -733,18 +917,19 @@
             rotRad: rotFrenteRua,
             tipo: tipo2,
             semente: Math.floor(h2 * 10000),
-            margemRota: 13.0
+            folgaVia: 2.4,
+            espacamento: 3.0
           });
         }
 
-        // Fileira 3 (~46m) e Fileira 4 (~68m): quarteirões laterais cheios para tela larga 1920x959 (zero deserto nas laterais!)
-        if (edificacoes.length < limEd && p.distCentro < 220) {
+        // Fileira 3 (~56m do eixo): profundidade lateral rica dos dois lados
+        if (edificacoes.length < limPerto && !atras && distCentro < 240) {
           const h3 = Math.abs(Math.sin(hash * 173.3 + lado * 29.1));
-          const tipo3 = h3 < 0.36 ? 'casa' : 'predio';
-          const larg3 = tipo3 === 'predio' ? (13.2 + (h3 % 1) * 4.0) : (9.8 + (h3 % 1) * 2.8);
-          const prof3 = tipo3 === 'predio' ? (10.4 + (h3 % 1) * 2.8) : (8.0 + (h3 % 1) * 2.2);
-          const alt3 = tipo3 === 'predio' ? (15.5 + (h3 % 1) * 11.5) : (5.4 + (h3 % 1) * 2.2);
-          const pt3 = deslocarPontoMetros(a, brgPerp, offset1 + 31.5 + (h3 % 1) * 4.5);
+          const tipo3 = h3 < 0.40 ? 'casa' : 'predio';
+          const larg3 = tipo3 === 'predio' ? (12.8 + (h3 % 1) * 3.8) : (9.6 + (h3 % 1) * 2.4);
+          const prof3 = tipo3 === 'predio' ? (10.0 + (h3 % 1) * 2.6) : (7.8 + (h3 % 1) * 2.0);
+          const alt3 = tipo3 === 'predio' ? (14.5 + (h3 % 1) * 11.0) : (5.2 + (h3 % 1) * 2.0);
+          const pt3 = deslocarPontoMetros(a, brgPerp, offset1 + 37.5 + (h3 % 1) * 5.0);
           tentarAdicionar({
             id: `c3:${passoIdx}:${lado}`,
             pt: pt3,
@@ -754,35 +939,68 @@
             rotRad: rotFrenteRua,
             tipo: tipo3,
             semente: Math.floor(h3 * 10000),
-            margemRota: 16.0
+            folgaVia: 2.6,
+            espacamento: 3.4
           });
+        }
+      }
+    }
 
-          if (arvores.length < limArv && (passoIdx % 2 === 1)) {
-            const ptArv2 = deslocarPontoMetros(a, brgPerp, offset1 + 22.0 + (h3 % 1) * 4.0);
-            if (distanciaParaRotaMetros(ptArv2, coordsRota) >= 14 && !colideViaTransversal(ptArv2, 5.2)) {
-              arvores.push({ lat: ptArv2.lat, lon: ptArv2.lon, escala: Number((0.92 + (h3 % 0.28)).toFixed(2)) });
-            }
+    // 2) ANEL DE MÉDIO ALCANCE EM TODO O ENTORNO VISÍVEL (28..488m à frente e laterais ±270m):
+    // preenche quarteirões visíveis dos dois lados e ao fundo com prédios coloridos com janelas e casas com telhado, 100% fora das ruas!
+    const brgVisao = Number.isFinite(headingAtual) ? headingAtual : brgIni;
+    const radVis = (brgVisao * Math.PI) / 180;
+    const fwdE = Math.sin(radVis), fwdN = Math.cos(radVis);
+    const rightE = Math.cos(radVis), rightN = -Math.sin(radVis);
+    const rotBaseVis = Math.PI - radVis;
+
+    const faixasFrente = [28, 56, 86, 118, 152, 188, 228, 272, 320, 372, 428, 488];
+    const ajustesQuarteirao = [0, 8.5, -8.5];
+    for (let fi = 0; fi < faixasFrente.length && edificacoes.length < limEd; fi++) {
+      const distF = faixasFrente[fi];
+      const latMax = distF < 130 ? 115 : (distF < 260 ? 195 : 275);
+      const passoLat = distF < 200 ? 22 : (distF < 340 ? 28 : 34);
+      for (let latOff = -latMax; latOff <= latMax && edificacoes.length < limEd; latOff += passoLat) {
+        const h = Math.abs(Math.sin(distF * 17.31 + latOff * 43.19 + Math.round(refLat * 200) * 11.7));
+        const jF = (h - 0.5) * 9;
+        const jL = (((h * 19.3) % 1) - 0.5) * 9;
+
+        const rT = (h * 7.13) % 1;
+        const tipo = rT < 0.44 ? 'casa' : (rT < 0.56 ? 'comercio' : 'predio');
+        const largura = tipo === 'predio' ? (12.8 + (h % 1) * 4.8) : (9.8 + (h % 1) * 2.6);
+        const profundidade = tipo === 'predio' ? (10.2 + ((h * 5) % 1) * 3.2) : (8.0 + ((h * 5) % 1) * 2.0);
+        const altura = tipo === 'predio' ? (13.8 + ((h * 11) % 1) * 14.2) : (5.2 + ((h * 11) % 1) * 2.4);
+        const rot = rotBaseVis + ((Math.floor(h * 4) % 2) * Math.PI * 0.5);
+
+        let ptColocado = null;
+        for (let ai = 0; ai < ajustesQuarteirao.length; ai++) {
+          const nudge = ajustesQuarteirao[ai];
+          const xM = (distF + jF) * fwdE + (latOff + jL + nudge) * rightE;
+          const yM = (distF + jF) * fwdN + (latOff + jL + nudge) * rightN;
+          const pt = { lat: refLat + yM / ky, lon: refLon + xM / kx };
+          const ok = tentarAdicionar({
+            id: `m:${fi}:${latOff}:${ai}`,
+            pt,
+            largura,
+            profundidade,
+            altura,
+            rotRad: rot,
+            tipo,
+            semente: Math.floor(h * 10000),
+            folgaVia: 2.6,
+            espacamento: 3.0
+          });
+          if (ok) {
+            ptColocado = pt;
+            break;
           }
         }
 
-        if (edificacoes.length < limEd && p.distCentro < 175 && (passoIdx % 2 === 0)) {
-          const h4 = Math.abs(Math.sin(hash * 257.9 + lado * 53.7));
-          const tipo4 = h4 < 0.30 ? 'casa' : 'predio';
-          const larg4 = tipo4 === 'predio' ? (14.0 + (h4 % 1) * 4.2) : (10.0 + (h4 % 1) * 2.8);
-          const prof4 = tipo4 === 'predio' ? (11.0 + (h4 % 1) * 3.0) : (8.2 + (h4 % 1) * 2.2);
-          const alt4 = tipo4 === 'predio' ? (16.5 + (h4 % 1) * 12.5) : (5.6 + (h4 % 1) * 2.2);
-          const pt4 = deslocarPontoMetros(a, brgPerp, offset1 + 51.0 + (h4 % 1) * 6.0);
-          tentarAdicionar({
-            id: `c4:${passoIdx}:${lado}`,
-            pt: pt4,
-            largura: larg4,
-            profundidade: prof4,
-            altura: alt4,
-            rotRad: rotFrenteRua,
-            tipo: tipo4,
-            semente: Math.floor(h4 * 10000),
-            margemRota: 18.0
-          });
+        if (ptColocado && arvores.length < limArv && ((fi + Math.abs(latOff)) % 3 === 0)) {
+          const ptA = { lat: ptColocado.lat + 8.5 / ky, lon: ptColocado.lon + 8.5 / kx };
+          if (!pontoColideComVias(ptA, 1.8, indice, 1.2)) {
+            arvores.push({ lat: ptA.lat, lon: ptA.lon, escala: Number((0.92 + (h % 0.28)).toFixed(2)) });
+          }
         }
       }
     }
@@ -1346,6 +1564,11 @@
     estaNoConeCameraCarro,
     gerarPostesAoLongoDaRota,
     subdividirRotaMetros,
+    suavizarCurvasRotaLocal,
+    calcularRaioConservadorEdificacao,
+    construirIndiceSegmentosVias,
+    pontoColideComVias,
+    filtrarEdificacoesForaDasVias,
     calcularEscalaCarro3D,
     gerarCenarioCorredorRota3D,
     extrairPrediosOSMParaGeoJSON,

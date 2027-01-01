@@ -316,7 +316,7 @@
   function extrairEdificacoes3DOSM(elements, centro, maxItens) {
     const limite = maxItens || 150;
     const lista = Array.isArray(elements) ? elements : [];
-    const lat0 = (centro && numeroValido(centro.lat)) ? Number(centro.lat) : -23.55;
+    const lat0 = (centro && numeroValido(centro.lat)) ? Number(centro.lat) : 0;
     const kx = R_TERRA_M * Math.cos(lat0 * Math.PI / 180) * Math.PI / 180;
     const ky = R_TERRA_M * Math.PI / 180;
 

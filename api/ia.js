@@ -445,6 +445,7 @@ async function buscarOverpassServidor(catId, origemRef, raioKm, limite = 60) {
           signal: ctrl.signal,
           headers: {
             'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+            'Accept': 'application/json',
             'User-Agent': 'RadarPVSR/2.0 (https://radarpvsr.local)'
           },
           body: 'data=' + encodeURIComponent(q)
@@ -470,7 +471,8 @@ async function buscarOverpassServidor(catId, origemRef, raioKm, limite = 60) {
 
 async function buscarPoisNominatimPhoton(catId, regiaoTexto, origemRef, limiteKm) {
   const catInfo = CATS_SERVER[catId] || CATS_SERVER.comer;
-  const reg = String(regiaoTexto || '').trim() || 'São Paulo, Brasil';
+  const reg = String(regiaoTexto || '').trim();
+  if (!reg) return [];
   const consulta = `${catInfo.termo} ${reg}`.trim();
   const achados = [];
 
@@ -580,18 +582,85 @@ function ordenarCandidatosParaInspecao(lista, attrs) {
   });
 }
 
+const cacheDiretorioMoteis = new Map();
+
+function slugCidadeBrasil(textoCidade) {
+  const principal = String(textoCidade || '')
+    .split(',')[0]
+    .replace(/\b(estado\s+de|regi[aã]o\s+metropolitana\s+de|grande)\b/gi, '')
+    .trim();
+  return Core.normalizarTexto(principal)
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+async function buscarPerfisGuiaMoteisCidade(textoCidade) {
+  const slug = slugCidadeBrasil(textoCidade);
+  if (!slug || slug.length < 3) return [];
+  return doCache(cacheDiretorioMoteis, slug, async () => {
+    const urlIndice = `https://www.guiademoteis.com.br/${slug}/moteis`;
+    const html = await baixarTexto(urlIndice, 4200);
+    if (!html) return [];
+    const re = new RegExp(`href=["'](https://www\\.guiademoteis\\.com\\.br/${slug}/moteis/[^"'#?]+|/${slug}/moteis/[^"'#?]+)["']`, 'gi');
+    const perfis = [];
+    const vistos = new Set();
+    let m;
+    while ((m = re.exec(html)) && perfis.length < 35) {
+      const raw = m[1];
+      const url = raw.startsWith('http') ? raw : 'https://www.guiademoteis.com.br' + raw;
+      const chave = url.toLowerCase().replace(/\/$/, '');
+      if (vistos.has(chave)) continue;
+      vistos.add(chave);
+      const slugNome = decodeURIComponent(url.split('/').pop() || '').replace(/[-_]+/g, ' ').trim();
+      if (!slugNome || Core.ehExcluidoDeMotel({ nome: slugNome })) continue;
+      perfis.push({ nome: slugNome, url });
+    }
+    return perfis;
+  }, res => Array.isArray(res) && res.length > 0).then(v => v || []);
+}
+
+function encontrarPerfilGuiaParaLugar(lugar, perfisCidade) {
+  if (!lugar || !lugar.nome || !Array.isArray(perfisCidade) || !perfisCidade.length) return null;
+  const tokensLugar = Core.normalizarTexto(lugar.nome)
+    .split(/\s+/)
+    .filter(w => w.length >= 2 && !/^(motel|moteis|suites|suite|express|novo|nova|do|da|de|dos|das|by|the|av|avenida|rua)$/.test(w));
+  if (!tokensLugar.length) return null;
+  let melhor = null;
+  let melhorScore = 0;
+  for (const p of perfisCidade) {
+    const pNorm = Core.normalizarTexto(p.nome);
+    const pTokens = pNorm.split(/\s+/).filter(Boolean);
+    const batidos = tokensLugar.filter(t => pTokens.includes(t) || (t.length >= 4 && pNorm.includes(t)));
+    if (!batidos.length) continue;
+    const cobertura = batidos.length / tokensLugar.length;
+    if (batidos.length >= 2 || (tokensLugar.length === 1 && batidos.length === 1 && tokensLugar[0].length >= 4) || cobertura >= 0.65) {
+      const score = batidos.length * 3 + cobertura;
+      if (score > melhorScore) {
+        melhorScore = score;
+        melhor = p;
+      }
+    }
+  }
+  return melhor;
+}
+
 async function investigarEmLotes(candidatos, destino, attrs, opcoes = {}) {
   const tamanhoLote = opcoes.tamanhoLote || 5;
+  const perfisGuia = Array.isArray(opcoes.perfisGuia) ? opcoes.perfisGuia : [];
   const saida = [];
   for (let i = 0; i < candidatos.length; i += tamanhoLote) {
     const lote = candidatos.slice(i, i + tamanhoLote);
     const resLote = await Promise.all(lote.map((l, idx) => {
+      const perfilGuia = encontrarPerfilGuiaParaLugar(l, perfisGuia);
       if (opcoes.aoVerificarSite && l.site && l.site !== 'não divulgado') {
         opcoes.aoVerificarSite(l.nome, dominioDe(l.site));
+      } else if (opcoes.aoVerificarSite && perfilGuia) {
+        opcoes.aoVerificarSite(l.nome, 'guiademoteis.com.br');
       }
       return investigarLugarCompleto(l, destino, attrs, {
         buscarWeb: Boolean(opcoes.buscarWeb && (i + idx) < 4),
-        buscarPreco: Boolean(opcoes.buscarPreco)
+        buscarPreco: Boolean(opcoes.buscarPreco),
+        perfilGuiaUrl: perfilGuia ? perfilGuia.url : ''
       });
     }));
     saida.push(...resLote);
@@ -657,13 +726,16 @@ function dominioDe(link) {
   try { return new URL(link).hostname.replace(/^www\./, ''); } catch (e) { return link; }
 }
 
-const DOMINIOS_RUIDO = /(?:^|\.)(?:climatempo\.com\.br|tempo\.com|accuweather\.com|weather\.com|dicio\.com\.br|significados\.com\.br|sinonimos\.com\.br|priberam\.org|michaelis\.uol\.com\.br|wiktionary\.org)$/i;
+const DOMINIOS_RUIDO = /(?:^|\.)(?:climatempo\.com\.br|tempo\.com|accuweather\.com|weather\.com|dicio\.com\.br|significados\.com\.br|sinonimos\.com\.br|priberam\.org|michaelis\.uol\.com\.br|wiktionary\.org|zhihu\.com|baidu\.com|taiwantour\.or\.kr|wikipedia\.org)$/i;
 
 function ehResultadoWebRelevante(r, categoria, atributos) {
   if (!r || !r.link) return false;
   const dom = dominioDe(r.link);
   if (DOMINIOS_RUIDO.test(dom)) return false;
-  const txt = Core.normalizarTexto((r.titulo || '') + ' ' + (r.trecho || '') + ' ' + dom);
+  const bruto = (r.titulo || '') + ' ' + (r.trecho || '');
+  // Rejeita páginas não-latinas (ex.: ruído anti-bot de buscadores)
+  if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(bruto)) return false;
+  const txt = Core.normalizarTexto(bruto + ' ' + dom);
   if (/previsao\s+do\s+tempo|clima\s+e\s+previsao|temperatura\s+agora/.test(txt)) return false;
   const catTermos = {
     motel: ['motel', 'moteis', 'suite', 'suites', 'guia de moteis', 'guiademoteis'],
@@ -805,6 +877,30 @@ async function investigarLugarCompleto(lugar, destino, atributos, opcoes = {}) {
     siteRes.paginasLidas.forEach(u => {
       ev.fontesConsultadas.push({ titulo: 'Site oficial', url: u, dominio: dominioDe(u) });
     });
+  }
+
+  // 2b) Se há perfil público real no Guia de Motéis para este motel na cidade ativa, confere suítes/atributos/preços
+  const faltamPosSite = attrs.filter(a =>
+    !ev.confirmado.some(c => Core.normalizarTexto(c.atributo) === Core.normalizarTexto(a)) &&
+    !ev.negado.some(n => Core.normalizarTexto(n.atributo) === Core.normalizarTexto(a))
+  );
+  if (opcoes.perfilGuiaUrl && (faltamPosSite.length > 0 || (opcoes.buscarPreco && !ev.preco))) {
+    const htmlGuia = await baixarTexto(opcoes.perfilGuiaUrl, 3600);
+    if (htmlGuia) {
+      const pagGuia = evidenciaDaPagina(htmlGuia, faltamPosSite.length ? faltamPosSite : attrs, 5);
+      const evGuia = Core.analisarEvidenciaTexto(
+        pagGuia.textoLimpo,
+        faltamPosSite.length ? faltamPosSite : attrs,
+        'Guia de Motéis (guiademoteis.com.br)',
+        opcoes.perfilGuiaUrl
+      );
+      mesclarEvidencias(ev, evGuia);
+      if (!ev.resumoSite && pagGuia.resumo) ev.resumoSite = pagGuia.resumo;
+      if (!ev.fontesConsultadas.some(x => x.url === opcoes.perfilGuiaUrl)) {
+        ev.fontesConsultadas.push({ titulo: 'Guia de Motéis', url: opcoes.perfilGuiaUrl, dominio: 'guiademoteis.com.br' });
+      }
+      if (ev.site === 'não divulgado') ev.site = opcoes.perfilGuiaUrl;
+    }
   }
 
   // 3) Busca ativa em páginas/avaliações públicas da web se faltou confirmar algo ou se pediu preço
@@ -1043,6 +1139,106 @@ function montarFallbackConcierge({ pedido, destino, lugares, evidencias, memoria
   return linhas.join('\n');
 }
 
+function montarTextoIdeiasReal({ lugar, evidencias, pedido, companhia, destino, raiosConsultados, motivo }) {
+  const listaEv = Array.isArray(evidencias) ? evidencias.filter(Boolean) : [];
+  if (!listaEv.length && lugar) {
+    return Core.montarFallbackIdeias({ lugar, pedido, companhia, motivo });
+  }
+  const alvoUnico = lugar || (listaEv.length === 1 ? listaEv[0] : null);
+  const linhas = [];
+  if (alvoUnico) {
+    linhas.push(`💡 Ideias reais para ${alvoUnico.nome}${destino ? ' (' + destino + ')' : ''}`);
+  } else {
+    const raiosTxt = Array.isArray(raiosConsultados) && raiosConsultados.length
+      ? ` · raio consultado: até ${raiosConsultados[raiosConsultados.length - 1]} km`
+      : '';
+    linhas.push(`💡 Ideias com IA em ${destino || 'sua região'}${raiosTxt}`);
+  }
+  if (pedido) linhas.push(`Pergunta: "${pedido}"${companhia ? ' · Companhia: ' + companhia : ''}`);
+  if (motivo) linhas.push(`(${motivo})`);
+  linhas.push('');
+
+  if (listaEv.length) {
+    linhas.push(alvoUnico
+      ? `1) O que ${alvoUnico.nome} confirma oferecer (fontes conferidas):`
+      : `1) O que os lugares reais encontrados confirmam oferecer (fontes conferidas):`);
+    listaEv.slice(0, 5).forEach((ev, idx) => {
+      const distTxt = ev.distanciaKm != null ? Core.formatarKm(ev.distanciaKm) : 'distância não divulgada';
+      const stTxt = ev.horarioStatus ? ev.horarioStatus.rotulo : Core.avaliarHorarioOSM(ev.horario).rotulo;
+      linhas.push(`${alvoUnico ? '•' : (idx + 1) + '.'} ${ev.nome}${ev.categoria ? ' (' + ev.categoria + ')' : ''} — ${distTxt} · ${stTxt}`);
+      linhas.push(`   • Endereço: ${Core.campoOuNaoDivulgado(ev.endereco)}`);
+      if (ev.confirmado && ev.confirmado.length) {
+        linhas.push(`   • Confirmado: ${ev.confirmado.map(c => `${c.atributo} (${c.fonte}${c.url ? ' — ' + c.url : ''})`).join('; ')}`);
+      } else {
+        linhas.push(`   • Comodidades extras: não divulgadas nas fontes consultadas.`);
+      }
+      if (ev.negado && ev.negado.length) {
+        linhas.push(`   • Não possui (segundo fonte): ${ev.negado.map(n => `${n.atributo} (${n.fonte})`).join('; ')}`);
+      }
+      linhas.push(`   • Preço: ${ev.preco ? `${ev.preco.texto} (${ev.preco.fonte})` : 'não divulgado'} · Nota: ${ev.nota ? `${ev.nota.texto} (${ev.nota.fonte})` : 'não divulgado'}`);
+      if (ev.telefone && ev.telefone !== 'não divulgado') linhas.push(`   • Telefone: ${ev.telefone}`);
+      if (ev.site && ev.site !== 'não divulgado') linhas.push(`   • Site oficial: ${ev.site}`);
+    });
+  } else {
+    linhas.push('1) O que foi confirmado nas fontes:');
+    linhas.push(`• Nenhum lugar específico retornou do mapa para "${pedido || 'esse pedido'}" em ${destino || 'sua região'} agora — nada foi inventado.`);
+  }
+
+  linhas.push('');
+  linhas.push('2) Ideias pra fazer diferente:');
+
+  const textoCat = Core.normalizarTexto([
+    alvoUnico && alvoUnico.categoria,
+    alvoUnico && alvoUnico.nome,
+    listaEv[0] && listaEv[0].categoria,
+    pedido
+  ].filter(Boolean).join(' '));
+  const confNomes = new Set(
+    listaEv.flatMap(ev => (ev.confirmado || []).map(c => Core.normalizarTexto(c.atributo)))
+  );
+  const temHidro = [...confNomes].some(x => /hidro|jacuzzi|ofuro|banheira/.test(x));
+  const temPiscina = [...confNomes].some(x => /piscina/.test(x));
+  const temAreaExterna = [...confNomes].some(x => /externa|varanda|terraco|jardim/.test(x));
+  const ehMotel = /motel|suite|pernoite/.test(textoCat);
+  const ehBar = /\bbar\b|pub|chopp|drinks|balada|noite/.test(textoCat);
+  const ehComer = /restaur|comer|jantar|almoc|cafe|pizza|churrasc|gastronom|bistro/.test(textoCat);
+  const nomeRef = alvoUnico ? alvoUnico.nome : (listaEv[0] ? listaEv[0].nome : 'o lugar escolhido');
+
+  if (ehMotel) {
+    linhas.push(`• Ideia 1 (Clima de chegada): Monte uma playlist combinando com a noite de vocês antes de sair e ligue antes para confirmar disponibilidade de suíte e valores (preço e decoração especial: confirmar no local se não divulgado acima).`);
+    linhas.push(temHidro
+      ? `• Ideia 2 (Aproveitar a hidro confirmada): Como há confirmação de hidro em fonte real acima, confirme na recepção qual suíte inclui hidromassagem/ofurô e leve sais ou espumas compatíveis se o local permitir.`
+      : `• Ideia 2 (Conferir comodidades da suíte): Pergunte na recepção ou site oficial quais suítes têm hidro, teto solar ou piscina (não divulgado/confirmar no local antes de ir).`);
+    if (temPiscina) {
+      linhas.push(`• Ideia 3 (Suíte com piscina confirmada): Aproveite o período estendido ou pernoite para curtir a piscina com calma sem correria.`);
+    } else {
+      linhas.push(`• Ideia 3 (Roteiro em 2 tempos): Combine um jantar leve antes por perto e vá para ${nomeRef} sem pressa, fechando a noite com sobremesa ou café da manhã (se o local oferecer — confirmar no local).`);
+    }
+    linhas.push(`• Ideia 4 (Jogo de perguntas / conversa diferente): Leve um mini-jogo de casal ou lista de 10 perguntas surpresa para sair da rotina e deixar a noite mais leve e divertida.`);
+  } else if (ehBar) {
+    linhas.push(`• Ideia 1 (Degustação às cegas): Cada um escolhe o próximo drink ou petisco para o outro experimentar em ${nomeRef}, comparando sabores (cardápio/preço: confirmar no local se não divulgado).`);
+    linhas.push(temAreaExterna
+      ? `• Ideia 2 (Área externa confirmada): Chegue um pouco antes do horário de pico para pegar mesa na área externa/varanda confirmada nas fontes.`
+      : `• Ideia 2 (Melhor horário): Cheque o horário de funcionamento acima e chegue no início do movimento para escolher o melhor lugar.`);
+    linhas.push(`• Ideia 3 (Desafio do roteiro curto): Comece por um petisco em ${nomeRef} e feche a noite com uma caminhada ou sobremesa em um segundo ponto próximo da lista.`);
+    linhas.push(`• Ideia 4 (Sem celular por 45 min): Combine um intervalo sem telas para aproveitar música, conversa e ambiente de verdade.`);
+  } else if (ehComer) {
+    linhas.push(`• Ideia 1 (Menu compartilhado): Em vez de pratos individuais, peçam 1 entrada + 2 pratos diferentes para dividir e provar mais sabores em ${nomeRef} (valores: conferir no local se não divulgado).`);
+    linhas.push(temAreaExterna
+      ? `• Ideia 2 (Mesa ao ar livre): Como há confirmação de área externa/varanda, peça mesa fora para um clima mais descontraído.`
+      : `• Ideia 2 (Reserva inteligente): Ligue antes para confirmar fila, mesa mais reservada e se há opções para restrições alimentares (não divulgado).`);
+    linhas.push(`• Ideia 3 (Sobremesa em outro ponto): Faça o prato principal em ${nomeRef} e estique o passeio para um café ou sorveteria por perto.`);
+    linhas.push(`• Ideia 4 (Brinde temático): Escolha um tema da conversa (próxima viagem, metas do ano ou memórias marcantes) para transformar um jantar comum em ocasião especial.`);
+  } else {
+    linhas.push(`• Ideia 1 (Passeio com tempo livre): Separe pelo menos 1h30 em ${nomeRef} sem olhar relógio para explorar detalhes que normalmente passam batido.`);
+    linhas.push(`• Ideia 2 (Foto com propósito): Escolha 3 ângulos diferentes para registrar o passeio sem ficar preso no celular o tempo todo.`);
+    linhas.push(`• Ideia 3 (Combo em 2 paradas): Combine ${nomeRef} com um café, restaurante ou bar próximo (use o botão Mapa GPS nos cartões abaixo).`);
+    linhas.push(`• Ideia 4 (Conferir antes de sair): Verifique horário, estacionamento e ingresso/preço no telefone ou site oficial quando marcados como não divulgados.`);
+  }
+
+  return linhas.join('\n');
+}
+
 /* ===== IA em fluxo: Gemini (stream) com fallback Groq (stream) ===== */
 async function lerFluxoSSE(resposta, aoTexto) {
   const leitor = resposta.body.getReader();
@@ -1245,13 +1441,39 @@ async function handler(req, res) {
     let prompt = '';
     let maxTokens = 2000;
 
-    if (tarefa === 'ideias' && (lugarSeguro || lugar)) {
+    if (tarefa === 'ideias') {
+      maxTokens = 2000;
+      const entIdeia = Core.interpretarLivre(pedido || '', null);
+      const attrsIdeia = Array.isArray(entIdeia.comodidades) ? entIdeia.comodidades : [];
       const alvo = lugarSeguro || lugar;
-      maxTokens = 1800;
-      etapa('conferindo', 'Abrindo o site oficial de ' + alvo.nome + ' e conferindo o que o mapa registra…');
-      const ev = await investigarLugarCompleto(alvo, destino, [], { buscarWeb: true, buscarPreco: true });
-      evidenciasColetadas = [ev];
-      prompt = `Você é a IA do Radar PVSR. A pessoa perguntou: "${pedido || 'o que posso fazer de diferente aqui?'}"
+
+      if (alvo) {
+        etapa('conferindo', 'Abrindo o site oficial de ' + alvo.nome + ' e conferindo fontes reais…');
+        let perfilGuiaUrl = '';
+        const ehMotelAlvo = Core.ehMotelEstrito(alvo);
+        const attrsAlvo = attrsIdeia.length
+          ? attrsIdeia
+          : (ehMotelAlvo
+            ? ['hidro', 'piscina', 'sauna', 'churrasqueira', 'estacionamento']
+            : ['área externa', 'pet friendly', 'estacionamento', 'música ao vivo', 'acessibilidade']);
+        if (ehMotelAlvo) {
+          const cidadeRef = String(destinoEfetivo || cidade || entIdeia.regiao || alvo.endereco || '').trim();
+          const perfisGuia = cidadeRef ? await buscarPerfisGuiaMoteisCidade(cidadeRef).catch(() => []) : [];
+          perfilGuiaUrl = encontrarPerfilGuiaParaLugar(alvo, perfisGuia);
+        }
+        const ev = await investigarLugarCompleto(alvo, destinoEfetivo || cidade || '', attrsAlvo, {
+          buscarWeb: true,
+          buscarPreco: true,
+          perfilGuiaUrl,
+          aoVerificarSite: (nomeL, dom) => {
+            const rot = `${nomeL} (${dom})`;
+            if (!sitesVerificados.includes(rot)) sitesVerificados.push(rot);
+            etapa('site', `Conferindo site oficial: ${nomeL} (${dom})…`);
+          }
+        });
+        evidenciasColetadas = [ev];
+        lugaresDescobertos = [alvo];
+        prompt = `Você é a IA do Radar PVSR. A pessoa perguntou: "${pedido || 'o que posso fazer de diferente aqui?'}"
 Companhia: ${companhia || 'não dita'}. Lugar real conferido:
 ${formatarFichaParaPrompt(ev, 0)}
 
@@ -1259,6 +1481,117 @@ Responda em pt-BR, direto e claro, em duas partes (sem cortar):
 1) "O que o lugar confirma oferecer:" — só comodidades/preços/serviços presentes na ficha acima, citando a fonte exata. Se nada foi confirmado, diga claramente.
 2) "Ideias pra fazer diferente:" — 4 a 6 ideias criativas e respeitosas, cada uma marcada como ideia. Se depender de algo não confirmado, diga "se tiver X (não confirmado)".
 REGRAS DURAS: nunca invente comodidade, preço, nota ou horário; quando ausente diga "não divulgado".${regraMotel}`;
+      } else {
+        // Pergunta livre de ideias SEM varredura prévia: usa cidade/GPS escolhidos ou cidade citada na pergunta (ZERO cidade-base fixa!)
+        const textoRegiao = String(entIdeia.regiao || cidade || destino || '').trim();
+        if ((!origemResolvida || (textoRegiao && !Core.mesmaRegiao(origemResolvida, textoRegiao))) && textoRegiao && !/^sua\s+localiza/i.test(textoRegiao)) {
+          etapa('buscando', `Geocodificando ponto de partida: ${textoRegiao}…`);
+          const geo = await geocodificarServidor(textoRegiao);
+          if (geo) {
+            origemResolvida = geo;
+            destinoEfetivo = geo.nome || textoRegiao;
+          }
+        }
+        if (!destinoEfetivo && origemResolvida && origemResolvida.nome) {
+          destinoEfetivo = origemResolvida.nome;
+        }
+        if (!origemResolvida) {
+          semOrigemUsuario = true;
+          const msgPedirOrigem = textoRegiao
+            ? `Não consegui localizar "${textoRegiao}" no mapa agora. Confira o nome da cidade/bairro no topo ou libere sua localização GPS para receber ideias reais.`
+            : `Para gerar ideias reais sem precisar de varredura prévia, escolha primeiro seu ponto de partida no topo:\n• Digite sua cidade, bairro ou endereço em "Sua cidade ou bairro", OU\n• Toque em "📍 Usar minha localização" (GPS), OU\n• Cite a cidade na própria pergunta (ex.: "ideias de restaurante romântico em Curitiba").\n\nO Radar PVSR não assume nenhuma cidade fixa.`;
+          return terminar({
+            fonte: 'Ponto de partida necessário',
+            contingencia: false,
+            precisaOrigem: true,
+            semOrigemUsuario: true,
+            texto: msgPedirOrigem,
+            evidencias: [],
+            fontesWeb: [],
+            lugaresDescobertos: [],
+            origemResolvida: null,
+            raioUsadoKm: null,
+            raiosConsultados: [],
+            sitesVerificados: []
+          });
+        }
+
+        const catId = entIdeia.categoria || 'comer';
+        const catInfo = CATS_SERVER[catId] || CATS_SERVER.comer;
+        const limKmNum = Number(entIdeia.limiteKm) > 0 ? Number(entIdeia.limiteKm) : null;
+        const raiosPlano = Core.planejarRaiosBusca(limKmNum, catId).slice(0, 3);
+        const poolCandidatos = [...listaBase].map(l => ({
+          ...l,
+          distanciaKm: (l.lat != null && l.lon != null)
+            ? Number((Core.distKm(origemResolvida, { lat: Number(l.lat), lon: Number(l.lon) }) || 0).toFixed(2))
+            : l.distanciaKm
+        })).filter(l => l.distanciaKm == null || l.distanciaKm <= (limKmNum || 60));
+
+        const promessaGuiaMoteis = (catId === 'motel')
+          ? buscarPerfisGuiaMoteisCidade(destinoEfetivo || textoRegiao).catch(() => [])
+          : Promise.resolve([]);
+
+        for (let rIdx = 0; rIdx < raiosPlano.length; rIdx++) {
+          const raioKm = raiosPlano[rIdx];
+          raioFinalKm = raioKm;
+          if (!raiosConsultados.includes(raioKm)) raiosConsultados.push(raioKm);
+          etapa('buscando', `Buscando ${catInfo.nome} reais em ${destinoEfetivo} (até ${raioKm} km) para embasar as ideias…`);
+          let achadosRaio = await buscarOverpassServidor(catId, origemResolvida, raioKm, 45);
+          if (limKmNum) achadosRaio = achadosRaio.filter(l => l.distanciaKm != null && l.distanciaKm <= limKmNum);
+          if (!achadosRaio.length) {
+            achadosRaio = await buscarPoisNominatimPhoton(catId, textoRegiao || destinoEfetivo, origemResolvida, limKmNum || raioKm);
+          }
+          if (achadosRaio.length) poolCandidatos.push(...achadosRaio);
+          const dedup = Core.filtrarLugaresPorCategoria(Core.deduplicarLugares(poolCandidatos), catId, pedido)
+            .filter(l => !limKmNum || (l.distanciaKm != null && l.distanciaKm <= limKmNum));
+          lugaresDescobertos = dedup.slice(0, 15);
+          if (lugaresDescobertos.length >= 4 || limKmNum || prazoRestante() < 9000) break;
+        }
+
+        const perfisGuia = await promessaGuiaMoteis;
+        const topParaInspecao = ordenarCandidatosParaInspecao(lugaresDescobertos, attrsIdeia)
+          .sort((a, b) => {
+            const ga = encontrarPerfilGuiaParaLugar(a, perfisGuia) ? 1 : 0;
+            const gb = encontrarPerfilGuiaParaLugar(b, perfisGuia) ? 1 : 0;
+            const sa = (a.site && a.site !== 'não divulgado') ? 1 : 0;
+            const sb = (b.site && b.site !== 'não divulgado') ? 1 : 0;
+            if ((sb + gb) !== (sa + ga)) return (sb + gb) - (sa + ga);
+            return (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999);
+          })
+          .slice(0, 4);
+
+        if (topParaInspecao.length) {
+          etapa('conferindo', `Conferindo sites oficiais e fontes públicas de ${topParaInspecao.length} lugar(es) reais em ${destinoEfetivo}…`);
+          evidenciasColetadas = await investigarEmLotes(topParaInspecao, destinoEfetivo, attrsIdeia, {
+            tamanhoLote: 4,
+            buscarWeb: true,
+            buscarPreco: true,
+            perfisGuia,
+            aoVerificarSite: (nomeL, dom) => {
+              const rot = `${nomeL} (${dom})`;
+              if (!sitesVerificados.includes(rot)) sitesVerificados.push(rot);
+              etapa('site', `Conferindo site oficial: ${nomeL} (${dom})…`);
+            }
+          });
+          evidenciasColetadas.sort((a, b) =>
+            (b.confirmado.length - a.confirmado.length) ||
+            ((a.distanciaKm ?? 999) - (b.distanciaKm ?? 999))
+          );
+        }
+
+        const fichasTxt = evidenciasColetadas.length
+          ? evidenciasColetadas.map((ev, i) => formatarFichaParaPrompt(ev, i)).join('\n')
+          : '(nenhum lugar específico retornado pelo mapa agora — seja honesto e não invente lugares)';
+        prompt = `Você é a IA do Radar PVSR. A pessoa perguntou em modo livre (sem varredura prévia): "${pedido || 'ideias legais perto de mim'}"
+Ponto de partida real: ${destinoEfetivo}. Companhia: ${companhia || 'não dita'}.
+Lugares reais conferidos em ${destinoEfetivo}:
+${fichasTxt}
+
+Responda em pt-BR, direto e claro, em duas partes (sem cortar):
+1) "O que os lugares reais confirmam oferecer:" — cite até 4 lugares reais acima com distância e apenas comodidades/preços/serviços presentes nas fichas acima, citando a fonte exata.
+2) "Ideias pra fazer diferente:" — 4 a 6 ideias práticas e criativas conectadas a esses lugares reais, cada uma marcada como ideia. Quando algo não estiver confirmado, escreva "não divulgado / confirmar no local".
+REGRAS DURAS: nunca invente lugar, comodidade, preço, nota ou horário.${regraMotel}`;
+      }
     } else if (tarefa === 'comparar' && listaBase.length >= 2) {
       const sel = listaBase.slice(0, 3);
       maxTokens = 2200;
@@ -1296,20 +1629,42 @@ REGRAS DURAS: preço, nota, comodidade e horário só se estiverem nas fichas ac
         destinoEfetivo = origemResolvida.nome;
       }
 
-      // Se o usuário não digitou cidade nem liberou localização, usa referência Brasil/SP e avisa com clareza
+      // SEM CIDADE-BASE FIXA: se não há GPS nem cidade digitada/no pedido, pede claramente ao usuário (NUNCA assume São Paulo/São Caetano/nenhuma cidade)
       let origemBusca = origemResolvida;
       if (!origemBusca) {
         semOrigemUsuario = true;
-        origemBusca = { lat: -23.588, lon: -46.61, nome: 'Grande São Paulo (referência Brasil)', consulta: 'São Paulo' };
-        if (!destinoEfetivo) destinoEfetivo = 'Brasil (sem cidade informada)';
-        etapa('buscando', 'Sem cidade/GPS informado — buscando opções reais em fontes públicas (digite sua cidade para distâncias exatas)…');
+        const msgPedirOrigem = textoRegiao
+          ? `Não consegui localizar "${textoRegiao}" no mapa agora. Confira o nome da cidade/bairro (ex.: "Salvador, BA", "Curitiba, PR", "Manaus, AM") ou libere sua localização GPS para iniciar a busca.`
+          : `Para buscar perto de você em qualquer lugar do Brasil, preciso do seu ponto de partida:\n• Digite sua cidade, bairro ou endereço em "Sua cidade ou bairro", OU\n• Toque em "📍 Usar minha localização" para usar seu GPS, OU\n• Inclua a cidade na própria busca (ex.: "motel com hidro em Salvador", "restaurante em Curitiba").\n\nO Radar PVSR não assume nenhuma cidade fixa — as distâncias e a ampliação de raio partem sempre de onde você estiver ou informar.`;
+        return terminar({
+          fonte: 'Ponto de partida necessário',
+          contingencia: false,
+          precisaOrigem: true,
+          semOrigemUsuario: true,
+          texto: msgPedirOrigem,
+          evidencias: [],
+          fontesWeb: [],
+          lugaresDescobertos: [],
+          origemResolvida: null,
+          raioUsadoKm: null,
+          raiosConsultados: [],
+          sitesVerificados: []
+        });
       }
 
-      // 2) Descoberta progressiva no servidor (com limite estrito OU ampliação 12 → 25 → 50 → 100 km!)
-      const poolCandidatos = [...listaBase].filter(l => {
-        if (!limKmNum) return true;
-        return l.distanciaKm == null || Number(l.distanciaKm) <= limKmNum;
-      });
+      // 2) Descoberta progressiva no servidor (com limite estrito OU ampliação 12 → 25 → 50 → 100 km a partir da origem ativa!)
+      const poolCandidatos = [...listaBase]
+        .map(l => ({
+          ...l,
+          distanciaKm: (l.lat != null && l.lon != null)
+            ? Number((Core.distKm(origemBusca, { lat: Number(l.lat), lon: Number(l.lon) }) || 0).toFixed(2))
+            : l.distanciaKm
+        }))
+        .filter(l => {
+          if (l.distanciaKm != null && l.distanciaKm > (limKmNum || 110)) return false;
+          if (!limKmNum) return true;
+          return l.distanciaKm == null || Number(l.distanciaKm) <= limKmNum;
+        });
       const jaInvestigados = new Set();
       const evidenciasPorNome = new Map();
       const registrarSiteVerificado = (nomeLugar, dom) => {
@@ -1317,6 +1672,11 @@ REGRAS DURAS: preço, nota, comodidade e horário só se estiverem nas fichas ac
         if (!sitesVerificados.includes(rot)) sitesVerificados.push(rot);
         etapa('site', `Conferindo site oficial: ${nomeLugar} (${dom})…`);
       };
+
+      // Para motéis em qualquer cidade do Brasil, busca o índice público da cidade ativa no Guia de Motéis em paralelo (sem lista fixa de cidades!)
+      const promessaGuiaMoteis = (catId === 'motel')
+        ? buscarPerfisGuiaMoteisCidade(destinoEfetivo || textoRegiao).catch(() => [])
+        : Promise.resolve([]);
 
       const consultasWeb = gerarConsultas(pedido, ent, destinoEfetivo);
       const promessaWebGeral = Promise.all(consultasWeb.map(buscarNaWeb)).then(listas => {
@@ -1352,7 +1712,7 @@ REGRAS DURAS: preço, nota, comodidade e horário só se estiverem nas fichas ac
         // Fallback real Nominatim/Photon se Overpass vier vazio
         if (!achadosRaio.length) {
           etapa('buscando', `Overpass sem retorno em ${raioKm} km — consultando Photon/OSM e fontes públicas…`);
-          const poisFallback = await buscarPoisNominatimPhoton(catId, textoRegiao || destinoEfetivo, origemBusca, limKmNum);
+          const poisFallback = await buscarPoisNominatimPhoton(catId, textoRegiao || destinoEfetivo, origemBusca, limKmNum || raioKm);
           achadosRaio = poisFallback;
         }
 
@@ -1364,7 +1724,16 @@ REGRAS DURAS: preço, nota, comodidade e horário só se estiverem nas fichas ac
           .filter(l => !limKmNum || (l.distanciaKm != null && l.distanciaKm <= limKmNum));
         lugaresDescobertos = dedup.slice(0, 30);
 
+        const perfisGuia = await promessaGuiaMoteis;
         const pendentes = ordenarCandidatosParaInspecao(dedup, attrs)
+          .sort((a, b) => {
+            const ga = encontrarPerfilGuiaParaLugar(a, perfisGuia) ? 1 : 0;
+            const gb = encontrarPerfilGuiaParaLugar(b, perfisGuia) ? 1 : 0;
+            const sa = (a.site && a.site !== 'não divulgado') ? 1 : 0;
+            const sb = (b.site && b.site !== 'não divulgado') ? 1 : 0;
+            if ((sb + gb) !== (sa + ga)) return (sb + gb) - (sa + ga);
+            return (a.distanciaKm ?? 999) - (b.distanciaKm ?? 999);
+          })
           .filter(l => !jaInvestigados.has(Core.normalizarTexto(l.nome)))
           .slice(0, rIdx === 0 ? 8 : 6);
 
@@ -1375,6 +1744,7 @@ REGRAS DURAS: preço, nota, comodidade e horário só se estiverem nas fichas ac
             buscarWeb: !limKmNum || pendentes.length <= 4,
             buscarPreco: Boolean(ent.precoMax),
             pararSeConfirmados: attrs.length ? 4 : 0,
+            perfisGuia,
             aoVerificarSite: registrarSiteVerificado
           });
           novasEvs.forEach(ev => evidenciasPorNome.set(Core.normalizarTexto(ev.nome), ev));
@@ -1597,7 +1967,15 @@ Responda como um concierge atencioso e direto. Sempre separe claramente o que é
           memoriaUsuario, paradasSugeridas, orcamentoInfo, substitutoInfo
         });
       } else if (tarefa === 'ideias') {
-        textoFallback = Core.montarFallbackIdeias({ lugar: lugarSeguro || lugar, pedido, companhia, motivo });
+        textoFallback = montarTextoIdeiasReal({
+          lugar: lugarSeguro || lugar,
+          evidencias: evidenciasColetadas,
+          pedido,
+          companhia,
+          destino: destinoEfetivo || destino,
+          raiosConsultados,
+          motivo
+        });
       } else if (tarefa === 'trocar') {
         textoFallback = Core.montarFallbackTroca({ pedido, lugares: listaBase, motivo });
       } else {

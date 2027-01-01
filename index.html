@@ -268,6 +268,22 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 .recVozLinha{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px}
 .recParadasWrap{margin-top:10px}
 .recMemoriaCard{margin-top:12px;padding:10px 12px;border-radius:12px;background:#0b0c12;border:1px solid #2e2a1d}
+/* ===== Barra de Localização / Cidade em Destaque no Topo + Botão Ideias Aqui ===== */
+.origemPainel{border-color:rgba(212,175,55,.45);background:linear-gradient(180deg,rgba(24,20,10,.96),rgba(14,14,20,.96))}
+.origemCab{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.origemCab .chip{margin-bottom:0}
+.origemBadge{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:10px;font-size:12.5px;font-weight:700;background:rgba(34,197,94,.13);border:1px solid rgba(74,222,128,.45);color:#bbf7d0;max-width:100%;overflow-wrap:anywhere;line-height:1.3}
+.origemBadge.vazio{background:rgba(212,175,55,.12);border-color:rgba(212,175,55,.55);color:var(--ouro2)}
+.origemAcoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:9px}
+.origemBtnGeo{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:linear-gradient(180deg,#2c230d,#1c1608);color:var(--ouro2);border:1px solid var(--ouro);border-radius:12px;padding:9px 14px;font-size:13.5px;font-weight:800;min-height:42px;cursor:pointer;white-space:nowrap}
+.origemBtnGeo:hover{background:#2f250d;color:#fff}
+.origemBtnLimpar{display:inline-flex;align-items:center;justify-content:center;gap:5px;background:#151620;color:var(--prata);border:1px solid var(--linha);border-radius:12px;padding:9px 13px;font-size:13px;font-weight:700;min-height:42px;cursor:pointer;white-space:nowrap}
+.origemBtnLimpar:hover{border-color:var(--ouro);color:var(--ouro2)}
+.origemBtnLimpar[hidden]{display:none!important}
+.radarOrigemEspelho{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:12px;padding:9px 11px;border-radius:12px;background:#0b0c12;border:1px solid #2b271c;font-size:12.5px;color:var(--prata)}
+.radarOrigemEspelho span{min-width:0;overflow-wrap:anywhere;flex:1 1 180px}
+.btnIdeiasCard{display:inline-flex;align-items:center;justify-content:center;gap:5px;background:linear-gradient(180deg,#2e240c,#1c1608);color:var(--ouro2);border:1px solid var(--ouro);border-radius:10px;padding:8px 12px;font-size:12.5px;font-weight:800;white-space:nowrap;cursor:pointer;text-decoration:none}
+.btnIdeiasCard:hover{background:#3a2d0f;color:#fff;border-color:var(--ouro2)}
 </style>
 </head>
 <body>
@@ -282,6 +298,20 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
     <a href="privacidade.html" style="color:var(--prata);text-decoration:none;border:1px solid var(--linha);border-radius:999px;padding:8px 14px;font-size:14px;background:rgba(18,18,24,.88)">Privacidade</a>
     <a href="termos.html" style="color:var(--prata);text-decoration:none;border:1px solid var(--linha);border-radius:999px;padding:8px 14px;font-size:14px;background:rgba(18,18,24,.88)">Termos</a>
   </nav>
+
+  <section class="painel origemPainel" id="painelOrigem" aria-label="Ponto de partida">
+    <div class="origemCab">
+      <span class="chip">PONTO DE PARTIDA · TODO O BRASIL</span>
+      <span class="origemBadge vazio" id="origemResumo" aria-live="polite">⚠️ Nenhum local escolhido — digite sua cidade ou use o GPS</span>
+    </div>
+    <label for="cidade" style="margin-top:4px">Sua cidade ou bairro (ponto de partida)</label>
+    <input id="cidade" placeholder="Digite sua cidade, bairro ou endereço (qualquer lugar do Brasil)…">
+    <div class="origemAcoes">
+      <button class="origemBtnGeo" id="btnUsarGeo" type="button">📍 Usar minha localização</button>
+      <button class="origemBtnLimpar" id="btnLimparOrigem" type="button" hidden>✕ Trocar / Limpar</button>
+    </div>
+    <span class="geoAviso" id="geoAviso" style="display:block;margin-top:7px">Escolha sua cidade acima ou libere o GPS — buscas, ideias, roteiros, perto agora e o mapa GPS partem sempre daqui.</span>
+  </section>
 
   <section class="painel" id="painelLivre">
     <span class="chip">BUSCA LIVRE COM IA</span>
@@ -313,12 +343,10 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
     <p id="status">Toque numa categoria ou descreva o que procura.</p>
     <div class="cats" id="cats"></div>
     <label for="descricao">Ou descreva do seu jeito</label>
-    <input id="descricao" placeholder="Ex.: motel com hidro até 250 no ABC, bar em casal na Paulista…">
-    <label for="cidade">Sua cidade ou bairro (ponto de partida)</label>
-    <input id="cidade" placeholder="Ex.: Santo André, Paulista, São Paulo, SP…">
-    <div class="geoLinha">
-      <button class="fantasma" id="btnUsarGeo" type="button">📍 Usar minha localização</button>
-      <span class="geoAviso" id="geoAviso">Usamos sua localização só para achar lugares perto de você. Se preferir, digite a cidade acima.</span>
+    <input id="descricao" placeholder="Ex.: motel com hidro até 250, bar para casal perto de mim…">
+    <div class="radarOrigemEspelho">
+      <span id="radarOrigemEspelhoTxt">📍 Ponto de partida: escolha sua cidade ou GPS no topo da página.</span>
+      <button type="button" class="recBtnSec" id="btnIrTopoOrigem">✏️ Alterar local no topo</button>
     </div>
     <button class="ouro" id="btnBuscar" type="button">Varrer o radar</button>
   </section>
@@ -328,7 +356,7 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
     <h2>ELE MONTA O ROTEIRO PRA VOCÊ</h2>
     <p style="color:var(--mut);font-size:13px;line-height:1.5">Coloque pra onde vai: a IA faz sozinha o roteiro do que fazer e de onde ir, só com lugares reais achados no radar.</p>
     <label for="destino">Pra onde você vai?</label>
-    <input id="destino" placeholder="Ex.: Paulista, Santo André, Campos do Jordão…">
+    <input id="destino" placeholder="Ex.: qualquer cidade, bairro ou destino no Brasil…">
     <div class="linha2">
       <div><label for="clima">Clima do passeio</label>
       <select id="clima"><option>Romântico</option><option>Animado / noite</option><option>Família</option><option>Turístico</option><option>Gastronômico</option><option>Relax</option></select></div>
@@ -345,15 +373,15 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
   <section class="painel">
     <h2>LUGARES ACHADOS</h2>
     <span class="chip">IDEIAS E COMPARAÇÃO COM IA</span>
-    <label for="ideiaPedido">Pergunte livre sobre um lugar</label>
-    <input id="ideiaPedido" placeholder="Ex.: o que posso fazer de diferente nesse motel com minha parceira?">
-    <p style="color:var(--mut);font-size:12px;line-height:1.5">Toque em “Ideias aqui” num lugar, ou marque 2 ou 3 lugares em “Comparar” e peça a comparação lado a lado. A IA usa só o que o lugar confirma oferecer — o resto fica como não divulgado.</p>
+    <label for="ideiaPedido">Pergunte livre sobre um lugar ou passeio</label>
+    <input id="ideiaPedido" placeholder="Ex.: ideias de restaurante romântico, ou o que fazer de diferente em um motel com hidro?">
+    <p style="color:var(--mut);font-size:12px;line-height:1.5">Toque em <b>“Ideias com IA”</b> para gerar ideias reais com base na sua cidade ou GPS do topo (funciona mesmo sem varredura prévia). Quando houver lugares listados, cada cartão também traz <b>“💡 Ideias aqui”</b> e <b>“Comparar”</b>. Tudo usa apenas dados com fonte — o resto fica como não divulgado.</p>
     <div class="linha2">
       <button class="ouro" id="btnIdeias" type="button">Ideias com IA</button>
       <button class="ouro" id="btnComparar" type="button">Comparar marcados (2–3)</button>
     </div>
     <div id="ideiasResultado"></div>
-    <div id="resultados" style="margin-top:14px"><p style="color:var(--mut);font-size:14px">Nenhuma varredura ainda. Preço, nota e horário só aparecem quando divulgados — nunca inventados.</p></div>
+    <div id="resultados" style="margin-top:14px"><p style="color:var(--mut);font-size:14px">Nenhuma varredura ainda — escolha sua cidade ou GPS no topo e toque em “Buscar com IA”, “Varrer o radar” ou “Ideias com IA”. Preço, nota e horário só aparecem quando divulgados.</p></div>
   </section>
   <div aria-label="Espaço reservado para anúncio" style="border:1px dashed rgba(212,175,55,.55);border-radius:16px;padding:22px 14px;text-align:center;color:var(--mut);font-size:13px;margin:4px 0 16px;background:rgba(212,175,55,.04)">Espaço para anúncio (aguardando aprovação AdSense)</div>
   <footer style="text-align:center;color:var(--mut);font-size:13px;line-height:2">
@@ -1025,6 +1053,13 @@ function criarBlocoNavegacaoResposta(listaLugares){
     btnGPS.onclick=()=>{if(window.RadarGPS)window.RadarGPS.abrir(l,origem);};
     row.appendChild(btnGPS);
 
+    const btnIdeiasCard=document.createElement('button');
+    btnIdeiasCard.type='button';
+    btnIdeiasCard.className='btnIdeiasCard';
+    btnIdeiasCard.textContent='💡 Ideias aqui';
+    btnIdeiasCard.onclick=()=>{pedirIdeiasParaLugar(l);};
+    row.appendChild(btnIdeiasCard);
+
     const btnCopy=document.createElement('button');
     btnCopy.type='button';
     btnCopy.className='gpsBtnCopiar';
@@ -1185,6 +1220,42 @@ function cacheLer(chave,ttlMs){
 function cacheGravar(chave,valor){
   try{localStorage.setItem(chave,JSON.stringify({t:Date.now(),v:valor}));}catch(e){/* cheio: segue sem cache */}
 }
+function atualizarResumoOrigem(){
+  const badge=$('origemResumo');
+  const btnLimpar=$('btnLimparOrigem');
+  const espelho=$('radarOrigemEspelhoTxt');
+  const cidadeDigitada=$('cidade')?$('cidade').value.trim():'';
+  const gpsAtivo=Boolean(origem&&origem.consulta==='sua localização'&&origem.lat!=null);
+  let textoAtivo='';
+  if(cidadeDigitada){
+    textoAtivo=cidadeDigitada;
+  }else if(gpsAtivo){
+    textoAtivo='Sua localização (GPS)';
+  }else if(origem&&origem.nome){
+    textoAtivo=origem.nome;
+  }
+  if(badge){
+    if(textoAtivo){
+      badge.className='origemBadge';
+      badge.textContent='📍 Ponto de partida ativo: '+textoAtivo;
+    }else{
+      badge.className='origemBadge vazio';
+      badge.textContent='⚠️ Nenhum local escolhido — digite sua cidade ou use o GPS';
+    }
+  }
+  if(btnLimpar){
+    btnLimpar.hidden=!textoAtivo;
+  }
+  if(espelho){
+    espelho.textContent=textoAtivo
+      ?'📍 Ponto de partida ativo: '+textoAtivo
+      :'⚠️ Nenhum local escolhido — escolha sua cidade ou GPS no topo da página.';
+  }
+  const aviso=$('geoAviso');
+  if(aviso&&textoAtivo){
+    aviso.textContent='Ponto de partida definido ('+textoAtivo+') — buscas, ideias, roteiros, perto agora e o mapa GPS partem daqui.';
+  }
+}
 function salvarOrigemBoa(o,cidadeDigitada){
   if(!o||o.lat==null||o.lon==null)return;
   const limpo={lat:Number(o.lat),lon:Number(o.lon),nome:o.nome||cidadeDigitada||'sua região',consulta:cidadeDigitada||o.consulta||o.nome||''};
@@ -1193,6 +1264,7 @@ function salvarOrigemBoa(o,cidadeDigitada){
   if(cidadeDigitada&&cidadeDigitada.trim()&&cidadeDigitada!=='sua localização'){
     try{localStorage.setItem('radar-cidade',cidadeDigitada.trim());}catch(e){}
   }
+  atualizarResumoOrigem();
 }
 function salvarVarreduraBoa(catId,origemBusca,lista){
   if(!catId||!origemBusca||!lista||!lista.length)return;
@@ -1253,6 +1325,7 @@ function lerLugaresReaproveitaveis(catId,origemAlvo,pedido){
       historicoLugares[ultima.catId]=ultima;
     }
   }catch(e){}
+  atualizarResumoOrigem();
 })();
 
 async function fetchComTeto(url,opcoes,tetoMs,sinalExterno){
@@ -1354,42 +1427,72 @@ async function resolverOrigem(textoCidade,sinal,opcoes={}){
       throw e;
     }
   }
-  if(!opcoes.forcarGPS&&origem&&origem.lat!=null)return origem;
+  if(!opcoes.forcarGPS&&origem&&origem.consulta==='sua localização'&&origem.lat!=null)return origem;
   try{
     const gps=await pegarLocalizacao();
     salvarOrigemBoa(gps,'');
     return origem;
   }catch(e){
     if(sinal&&sinal.aborted)throw e;
-    const origemSalva=cacheLer('radar-ultima-origem',7*24*60*60*1000);
-    if(origemSalva&&origemSalva.lat!=null){
-      origem=origemSalva;
-      $('geoAviso').textContent='Usando sua última localização salva ('+origemSalva.nome+').';
-      return origem;
-    }
-    const salvo=localStorage.getItem('radar-cidade');
-    if(salvo){
-      $('cidade').value=salvo;
-      const geo=await geocodificar(salvo,sinal);
-      salvarOrigemBoa(geo,salvo);
-      return origem;
-    }
-    throw new Error('Localização não liberada. Digite sua cidade ou bairro no campo “Sua cidade ou bairro”.');
+    throw new Error('Preciso da sua cidade ou localização GPS. Digite qualquer cidade/bairro do Brasil em “Sua cidade ou bairro” ou toque em “📍 Usar minha localização”.');
   }
 }
+
+$('cidade').addEventListener('input',()=>{
+  const v=$('cidade').value.trim();
+  if(!v){
+    try{localStorage.removeItem('radar-cidade');}catch(e){}
+    if(origem&&origem.consulta!=='sua localização'){
+      origem=null;
+      try{localStorage.removeItem('radar-ultima-origem');}catch(e){}
+    }
+  }else if(origem&&!Core.mesmaRegiao(origem,v)){
+    origem=null;
+    ideiaLugar=null;
+  }
+  if(window.RadarRecursos&&window.RadarRecursos.limparCachePerto){
+    window.RadarRecursos.limparCachePerto();
+  }
+  atualizarResumoOrigem();
+});
+
+$('btnLimparOrigem').onclick=()=>{
+  $('cidade').value='';
+  origem=null;
+  ideiaLugar=null;
+  try{
+    localStorage.removeItem('radar-cidade');
+    localStorage.removeItem('radar-ultima-origem');
+  }catch(e){}
+  if(window.RadarRecursos&&window.RadarRecursos.limparCachePerto){
+    window.RadarRecursos.limparCachePerto();
+  }
+  $('geoAviso').textContent='Local limpo. Digite qualquer cidade ou bairro do Brasil acima ou toque em “📍 Usar minha localização”.';
+  atualizarResumoOrigem();
+  $('cidade').focus();
+};
+
+$('btnIrTopoOrigem').onclick=()=>{
+  const painel=$('painelOrigem');
+  if(painel)painel.scrollIntoView({behavior:'smooth',block:'start'});
+  setTimeout(()=>{if($('cidade'))$('cidade').focus();},250);
+};
 
 $('btnUsarGeo').onclick=async()=>{
   status('Pedindo permissão de localização apenas para calcular distância perto de você…');
   try{
     const o=await pegarLocalizacao();
-    salvarOrigemBoa(o,'');
     $('cidade').value='';
-    status('Localização atual ativada. Toque numa categoria ou em “Varrer o radar”.');
+    try{localStorage.removeItem('radar-cidade');}catch(e){}
+    salvarOrigemBoa(o,'');
+    if(window.RadarRecursos&&window.RadarRecursos.limparCachePerto)window.RadarRecursos.limparCachePerto();
+    status('Localização atual ativada. Agora você pode buscar com IA, pedir ideias ou varrer o radar.');
   }catch(e){
-    const fallbackCidade=$('cidade').value.trim()||localStorage.getItem('radar-cidade')||'';
+    const fallbackCidade=$('cidade').value.trim()||'';
+    atualizarResumoOrigem();
     status(fallbackCidade
       ?'Localização não liberada — usando a cidade '+fallbackCidade+'.'
-      :'Localização não liberada. Digite sua cidade ou bairro acima para buscar.');
+      :'Localização não liberada. Digite qualquer cidade ou bairro do Brasil no topo para buscar.');
   }
 };
 
@@ -1589,11 +1692,11 @@ function mostrar(cat){
      ${waHref?`<a class="recBtnWa" target="_blank" rel="noopener" href="${esc(waHref)}">💬 WhatsApp</a>`:''}
    </div>
    <div class="acoes">
+     <button type="button" data-ideias="${i}" class="btnIdeiasCard">💡 Ideias aqui</button>
+     <button type="button" data-fav="${i}" class="${fav?'sel':''}">${fav?'★ Salvo':'☆ Favoritar'}</button>
+     <button type="button" data-comp="${i}" class="${compararSel.includes(i)?'sel':''}">${compararSel.includes(i)?'✓ Comparando':'Comparar'}</button>
      ${telLimpo?`<a href="tel:${esc(telLimpo)}">Ligar</a>`:''}
      ${siteHref?`<a target="_blank" rel="noopener" href="${esc(siteHref)}">Site</a>`:''}
-     <button type="button" data-fav="${i}" class="${fav?'sel':''}">${fav?'★ Salvo':'☆ Favoritar'}</button>
-     <button type="button" data-ideias="${i}">💡 Ideias aqui</button>
-     <button type="button" data-comp="${i}" class="${compararSel.includes(i)?'sel':''}">${compararSel.includes(i)?'✓ Comparando':'Comparar'}</button>
    </div></article>`;
   }).join('')
   :'<p style="color:var(--mut)">Nenhum lugar desse tipo foi achado nessa varredura — não vou encher a lista com outro tipo.</p>';
@@ -1620,7 +1723,12 @@ function ligarBotoesLugares(){
     const l=lugares[+b.dataset.fav];
     if(l&&Rec)Rec.alternarFavorito(l);
   });
-  document.querySelectorAll('[data-ideias]').forEach(b=>b.onclick=()=>{ideiaLugar=+b.dataset.ideias;pedirIdeias();});
+  document.querySelectorAll('[data-ideias]').forEach(b=>b.onclick=()=>{
+    const idx=+b.dataset.ideias;
+    ideiaLugar=idx;
+    const alvo=lugares[idx];
+    if(alvo)pedirIdeiasParaLugar(alvo);
+  });
   document.querySelectorAll('[data-comp]').forEach(b=>b.onclick=()=>{
     const i=+b.dataset.comp;
     compararSel=compararSel.includes(i)?compararSel.filter(x=>x!==i):[...compararSel.slice(-2),i];
@@ -1736,6 +1844,44 @@ async function chamarIA(corpo,trabalho,aoParcial,fallbackFn){
   throw ultimoErro||new Error('a IA não respondeu agora');
 }
 
+function criarBlocoPedirOrigem(aoEscolherGPS){
+  const box=document.createElement('div');
+  box.className='recAlertaRaio';
+  box.innerHTML=`
+    <div class="recAlertaRaioTxt">
+      <strong>Informe sua cidade/bairro ou libere o GPS para buscar em qualquer lugar do Brasil.</strong>
+      <span>O Radar PVSR não tem cidade fixa — a busca, as distâncias e a ampliação de raio partem sempre da sua localização ou da cidade que você informar (você também pode escrever a cidade na busca, ex.: "motel com hidro em Salvador").</span>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="ouro recBtnAmpliar" data-pedir-gps="1">📍 Usar minha localização</button>
+      <button type="button" class="fantasma" data-focar-cidade="1">✏️ Digitar minha cidade</button>
+    </div>
+  `;
+  const btnGps=box.querySelector('[data-pedir-gps]');
+  const btnCid=box.querySelector('[data-focar-cidade]');
+  if(btnCid){
+    btnCid.onclick=()=>{
+      const inp=$('cidade');
+      if(inp){inp.scrollIntoView({behavior:'smooth',block:'center'});inp.focus();}
+    };
+  }
+  if(btnGps){
+    btnGps.onclick=async()=>{
+      btnGps.disabled=true;
+      try{
+        const o=await pegarLocalizacao();
+        salvarOrigemBoa(o,'');
+        $('cidade').value='';
+        if(typeof aoEscolherGPS==='function')aoEscolherGPS();
+      }catch(e){
+        const inp=$('cidade');
+        if(inp){inp.scrollIntoView({behavior:'smooth',block:'center'});inp.focus();}
+      }finally{btnGps.disabled=false;}
+    };
+  }
+  return box;
+}
+
 async function buscarLivre(opcoesBusca={}){
   const Rec=window.RadarRecursos;
   const pedidoOriginal=$('livre').value.trim();
@@ -1749,22 +1895,35 @@ async function buscarLivre(opcoesBusca={}){
   const limiteKm=ignorarLimite?null:ent.limiteKm;
   const cat=CATS.find(c=>c.id===ent.categoria)||CATS[0];
   const cidadeDigitada=$('cidade').value.trim();
-  const cidadeAlvo=ent.regiao||cidadeDigitada||(origem?(origem.consulta||origem.nome):'')||localStorage.getItem('radar-cidade')||'';
-  if(cidadeAlvo&&!cidadeDigitada)$('cidade').value=cidadeAlvo;
+  const gpsAtivo=(origem&&origem.consulta==='sua localização'&&origem.lat!=null)?origem:null;
+  const cidadeAlvo=ent.regiao||cidadeDigitada||'';
+  if(ent.regiao&&!cidadeDigitada){$('cidade').value=ent.regiao;atualizarResumoOrigem();}
+
+  // SEM CIDADE-BASE FIXA: se não há cidade no pedido, nem cidade digitada, nem GPS ativo, pede com clareza!
+  if(!cidadeAlvo&&!gpsAtivo){
+    const msgPedir='Para buscar "'+pedidoOriginal+'" em qualquer lugar do Brasil, informe sua cidade/bairro ou libere sua localização GPS.\n\nVocê também pode citar a cidade direto na busca (ex.: "motel com hidro em Salvador", "restaurante em Curitiba").';
+    renderResposta(caixa,msgPedir,{
+      fonte:'📍 Ponto de partida necessário',
+      blocoExtra:criarBlocoPedirOrigem(()=>buscarLivre(opcoesBusca))
+    });
+    status('Informe sua cidade/bairro ou libere o GPS para iniciar a busca.');
+    return;
+  }
 
   if(Rec){
-    Rec.registrarHistorico({tipo:'busca',texto:pedidoOriginal,detalhe:cat.nome+(ent.comodidades.length?' · '+ent.comodidades.join(', '):''),cidade:cidadeAlvo});
+    Rec.registrarHistorico({tipo:'busca',texto:pedidoOriginal,detalhe:cat.nome+(ent.comodidades.length?' · '+ent.comodidades.join(', '):''),cidade:cidadeAlvo||'GPS atual'});
     Rec.aprenderDaInteracao({categoria:cat.nome,atributos:ent.comodidades,orcamento:ent.precoMax});
   }
 
   const raiosPlano=Core.planejarRaiosBusca(limiteKm,cat.id);
+  const rotuloRegiao=cidadeAlvo||(gpsAtivo?gpsAtivo.nome:'sua localização');
   const entendeu='IA entendeu: '+cat.nome
     +(ent.comodidades.length?' · atributos pedidos: '+ent.comodidades.join(', '):'')
     +(limiteKm?' · limite estrito: até '+Core.formatarKm(limiteKm):' · sem limite de km (ampliação progressiva: '+raiosPlano.map(r=>r+' km').join(' → ')+')')
     +(ent.precoMax?' · até R$ '+ent.precoMax:'')
     +(ent.companhia?' · '+ent.companhia:'')
     +(ent.qualidade?' · avaliações boas':'')
-    +(cidadeAlvo?' · região: '+cidadeAlvo:' · região: sem cidade/GPS (busca em fontes públicas)');
+    +' · ponto de partida: '+rotuloRegiao;
 
   const trabalho=iniciarTrabalhoIA({
     titulo:'busca livre',
@@ -1781,24 +1940,21 @@ async function buscarLivre(opcoesBusca={}){
 
     trabalho.etapa(1,cidadeAlvo
       ?'Geocodificando ponto de partida: '+cidadeAlvo+'…'
-      :'Verificando sua localização ou ponto de partida…');
+      :'Usando sua localização GPS atual…');
     let origemAtual=null;
     if(cidadeAlvo){
       try{
         origemAtual=await resolverOrigem(cidadeAlvo,trabalho.sinal);
       }catch(e){
         if(trabalho.cancelado)return;
-        // Se geocodificação no navegador falhar (CORS/limite), o servidor (/api/ia) geocodifica cidadeAlvo!
+        // Se geocodificação no navegador falhar (CORS/limite), o servidor (/api/ia) geocodifica cidadeAlvo sem reaproveitar cidade antiga!
         origemAtual=(origem&&Core.mesmaRegiao(origem,cidadeAlvo))?origem:null;
       }
-    }else if(origem&&origem.lat!=null){
-      origemAtual=origem;
-    }else{
-      const origemSalva=cacheLer('radar-ultima-origem',7*24*60*60*1000);
-      if(origemSalva&&origemSalva.lat!=null)origemAtual=origemSalva;
+    }else if(gpsAtivo){
+      origemAtual=gpsAtivo;
     }
 
-    // Reaproveita apenas lugares locais da mesma região (sem travar no Overpass do navegador, já que /api/ia faz a descoberta progressiva 12 -> 25 -> 50 -> 100 km com failover no servidor!)
+    // Reaproveita apenas lugares locais da MESMA região (<=45km do novo ponto de partida)
     let baseLocal=origemAtual?lerLugaresReaproveitaveis(cat.id,origemAtual,pedido):[];
     if(limiteKm){
       baseLocal=baseLocal.filter(l=>l.distanciaKm!=null&&l.distanciaKm<=limiteKm);
@@ -1806,8 +1962,8 @@ async function buscarLivre(opcoesBusca={}){
 
     const destinoTexto=origemAtual?origemAtual.nome:cidadeAlvo;
     trabalho.etapa(1,limiteKm
-      ?`Buscando ${cat.nome} dentro de até ${Core.formatarKm(limiteKm)} em ${destinoTexto||'sua região'}…`
-      :`Buscando ${cat.nome} com ampliação progressiva (${raiosPlano.map(r=>r+' km').join(' → ')}) a partir de ${destinoTexto||'referência Brasil'}…`);
+      ?`Buscando ${cat.nome} dentro de até ${Core.formatarKm(limiteKm)} em ${destinoTexto}…`
+      :`Buscando ${cat.nome} com ampliação progressiva (${raiosPlano.map(r=>r+' km').join(' → ')}) a partir de ${destinoTexto}…`);
 
     const resp=await chamarIA(
       {
@@ -1831,9 +1987,19 @@ async function buscarLivre(opcoesBusca={}){
     );
     if(trabalho.cancelado)return;
 
+    if(resp.precisaOrigem){
+      renderResposta(caixa,resp.texto,{
+        fonte:'📍 Ponto de partida necessário',
+        blocoExtra:criarBlocoPedirOrigem(()=>buscarLivre(opcoesBusca))
+      });
+      trabalho.concluir('Informe sua cidade ou libere o GPS para buscar.');
+      return;
+    }
+
     if(resp.origemResolvida&&resp.origemResolvida.lat!=null&&resp.origemResolvida.lon!=null){
       salvarOrigemBoa(resp.origemResolvida,cidadeAlvo);
       origemAtual=origem;
+      if(Rec&&Rec.limparCachePerto)Rec.limparCachePerto();
     }
 
     const descobertos=Array.isArray(resp.lugaresDescobertos)?resp.lugaresDescobertos:[];
@@ -1884,6 +2050,7 @@ async function buscarLivre(opcoesBusca={}){
     const blocoEv=Rec?Rec.criarBlocoEvidenciasBusca(resp.evidencias,resp.fontesWeb,{
       limiteKm,
       atributosPedidos:ent.comodidades,
+      lugaresBase:ordenados,
       aoAmpliarRaio:()=>buscarLivre({ignorarLimiteKm:true})
     }):null;
 
@@ -1996,43 +2163,183 @@ async function coletarParaRoteiro(destino,clima,trabalho){
   return {origem:origemRoteiro,achados:final};
 }
 
-async function pedirIdeias(){
+async function pedirIdeiasParaLugar(lugarAlvo,pedidoCustom){
+  const Rec=window.RadarRecursos;
   const caixa=$('ideiasResultado');
-  const pedidoBruto=$('ideiaPedido').value.trim();
-  const querMotelExplicito=Core.ehPedidoMotel(pedidoBruto,null);
-  let lugar=lugares[ideiaLugar??compararSel[0]??0];
-  if(querMotelExplicito&&lugar&&!Core.ehMotelEstrito(lugar)){
-    lugar=lugares.find(Core.ehMotelEstrito)||null;
-  }
-  if(!lugar){renderResposta(caixa,'Faça uma varredura primeiro e toque em “Ideias aqui” num lugar.',{fonte:'Ideias com IA'});return;}
-  const pedido=pedidoBruto||('o que posso fazer de diferente em '+lugar.nome+' com minha parceira?');
+  if(!lugarAlvo||!lugarAlvo.nome){pedirIdeias();return;}
+  const pedidoBruto=(pedidoCustom!=null?pedidoCustom:$('ideiaPedido').value).trim();
+  const pedido=pedidoBruto||('o que posso fazer de diferente em '+lugarAlvo.nome+'?');
+  const cidadeAtual=$('cidade').value.trim();
+  const destinoAtual=cidadeAtual||(origem?origem.nome:'');
   const trabalho=iniciarTrabalhoIA({
-    titulo:'ideias em '+lugar.nome,
-    etapas:['Entendendo a pergunta','Conferindo o que o lugar oferece (mapa + site oficial)','Montando as ideias'],
-    mapaFases:{entendendo:0,web:1,conferindo:1,montando:2},
-    detalheInicial:'Conferindo o que '+lugar.nome+' confirma oferecer…'
+    titulo:'ideias em '+lugarAlvo.nome,
+    etapas:['Entendendo a pergunta','Conferindo site oficial e fontes reais','Montando ideias com fonte'],
+    mapaFases:{entendendo:0,site:1,web:1,conferindo:1,montando:2},
+    detalheInicial:'Conferindo o que '+lugarAlvo.nome+' confirma oferecer…'
   });
-  caixaTrabalhando(caixa,'💡 Ideias para '+lugar.nome);
+  caixaTrabalhando(caixa,'💡 Ideias para '+lugarAlvo.nome);
   caixa.scrollIntoView({behavior:'smooth',block:'center'});
   try{
-    trabalho.etapa(1);
+    trabalho.etapa(1,'Abrindo site oficial e fontes públicas de '+lugarAlvo.nome+'…');
     const resp=await chamarIA(
-      {tarefa:'ideias',pedido,lugar,companhia:$('companhia').value},
+      {
+        tarefa:'ideias',
+        pedido,
+        lugar:lugarAlvo,
+        cidade:cidadeAtual,
+        destino:destinoAtual,
+        origem,
+        companhia:$('companhia').value
+      },
       trabalho,
-      parcial=>{renderResposta(caixa,parcial,{fonte:'🤖 IA escrevendo ideias para '+lugar.nome+'…',expandida:true});},
-      motivo=>Core.montarFallbackIdeias({lugar,pedido,companhia:$('companhia').value,motivo})
+      parcial=>{renderResposta(caixa,parcial,{fonte:'🤖 IA escrevendo ideias para '+lugarAlvo.nome+'…',expandida:true});},
+      motivo=>Core.montarFallbackIdeias({lugar:lugarAlvo,pedido,companhia:$('companhia').value,motivo})
     );
     if(trabalho.cancelado)return;
+    const blocoEv=(Rec&&Array.isArray(resp.evidencias)&&resp.evidencias.length)
+      ?Rec.criarBlocoEvidenciasBusca(resp.evidencias,resp.fontesWeb,{lugaresBase:[lugarAlvo]})
+      :null;
     const rotulo=resp.contingencia
-      ?'🗺️ Dados reais do mapa — '+lugar.nome+' (contingência)'
-      :'🤖 IA ('+(resp.fonte||'Radar')+') — '+lugar.nome;
-    renderResposta(caixa,resp.texto,{fonte:rotulo,lugaresAcoes:[lugar]});
-    trabalho.concluir('Ideias prontas logo acima.');
+      ?'💡 Fontes reais conferidas — '+lugarAlvo.nome
+      :'🤖 IA ('+(resp.fonte||'Radar')+') — '+lugarAlvo.nome;
+    renderResposta(caixa,resp.texto,{
+      fonte:rotulo,
+      blocoExtra:blocoEv,
+      lugaresAcoes:lugarAlvo.lat!=null?[lugarAlvo]:[]
+    });
+    trabalho.concluir('Ideias prontas para '+lugarAlvo.nome+'.');
   }catch(e){
     if(trabalho.cancelado){renderResposta(caixa,'Procura de ideias cancelada por você.',{fonte:'Cancelado'});return;}
-    const txt=Core.montarFallbackIdeias({lugar,pedido,companhia:$('companhia').value,motivo:mensagemErro(e)});
-    renderResposta(caixa,txt,{fonte:'🗺️ Dados reais do mapa (contingência)',lugaresAcoes:[lugar]});
+    const txt=Core.montarFallbackIdeias({lugar:lugarAlvo,pedido,companhia:$('companhia').value,motivo:mensagemErro(e)});
+    renderResposta(caixa,txt,{fonte:'🗺️ Dados reais do mapa (contingência)',lugaresAcoes:lugarAlvo.lat!=null?[lugarAlvo]:[]});
     trabalho.concluir('Exibindo resumo com os dados reais do mapa.');
+  }
+}
+
+async function pedirIdeias(){
+  const Rec=window.RadarRecursos;
+  const caixa=$('ideiasResultado');
+  const pedidoBruto=$('ideiaPedido').value.trim();
+  const ent=interpretarLivre(pedidoBruto);
+  const querMotelExplicito=Core.ehPedidoMotel(pedidoBruto,null);
+
+  // Se o usuário clicou antes em um lugar específico e NÃO citou outra cidade na pergunta, usa esse lugar
+  if(ideiaLugar!=null&&lugares[ideiaLugar]&&!ent.regiao){
+    let lugarSel=lugares[ideiaLugar];
+    if(querMotelExplicito&&!Core.ehMotelEstrito(lugarSel)){
+      lugarSel=lugares.find(Core.ehMotelEstrito)||null;
+    }
+    if(lugarSel){
+      return pedirIdeiasParaLugar(lugarSel,pedidoBruto);
+    }
+  }
+
+  // Modo livre SEM varredura prévia: usa cidade escolhida no topo, GPS ou cidade citada na pergunta!
+  const cidadeDigitada=$('cidade').value.trim();
+  const gpsAtivo=(origem&&origem.consulta==='sua localização'&&origem.lat!=null)?origem:null;
+  const cidadeAlvo=ent.regiao||cidadeDigitada||'';
+  if(ent.regiao&&!cidadeDigitada){$('cidade').value=ent.regiao;atualizarResumoOrigem();}
+
+  if(!cidadeAlvo&&!gpsAtivo){
+    const msgPedir='Para gerar ideias reais com IA (mesmo sem fazer varredura antes), escolha sua cidade/bairro no topo da página ou libere o GPS.\n\nVocê também pode citar a cidade na própria pergunta (ex.: "ideias de restaurante romântico em Curitiba").';
+    renderResposta(caixa,msgPedir,{
+      fonte:'📍 Ponto de partida necessário',
+      blocoExtra:criarBlocoPedirOrigem(()=>pedirIdeias())
+    });
+    caixa.scrollIntoView({behavior:'smooth',block:'center'});
+    return;
+  }
+
+  const pedido=pedidoBruto||('ideias legais para sair em '+(cidadeAlvo||(gpsAtivo?gpsAtivo.nome:'minha região')));
+  const rotuloRegiao=cidadeAlvo||(gpsAtivo?gpsAtivo.nome:'sua localização');
+  const trabalho=iniciarTrabalhoIA({
+    titulo:'ideias com IA — '+rotuloRegiao,
+    etapas:['Entendendo sua pergunta','Localizando lugares reais em '+rotuloRegiao,'Conferindo sites oficiais e fontes','Montando ideias com fonte'],
+    mapaFases:{entendendo:0,buscando:1,site:2,web:2,conferindo:2,montando:3},
+    detalheInicial:'Buscando lugares reais em '+rotuloRegiao+' para gerar ideias…'
+  });
+  caixaTrabalhando(caixa,'💡 Gerando ideias reais em '+rotuloRegiao+'…');
+  caixa.scrollIntoView({behavior:'smooth',block:'center'});
+
+  try{
+    let origemAtual=null;
+    if(cidadeAlvo){
+      try{
+        origemAtual=await resolverOrigem(cidadeAlvo,trabalho.sinal);
+      }catch(e){
+        if(trabalho.cancelado)return;
+        origemAtual=(origem&&Core.mesmaRegiao(origem,cidadeAlvo))?origem:null;
+      }
+    }else if(gpsAtivo){
+      origemAtual=gpsAtivo;
+    }
+
+    const catAlvo=CATS.find(c=>c.id===(ent.categoria||'comer'))||CATS[0];
+    const baseLocal=origemAtual?lerLugaresReaproveitaveis(ent.categoria||null,origemAtual,pedido):[];
+    const destinoTexto=origemAtual?origemAtual.nome:cidadeAlvo;
+
+    trabalho.etapa(1,'Buscando lugares reais em '+destinoTexto+'…');
+    const resp=await chamarIA(
+      {
+        tarefa:'ideias',
+        pedido,
+        lugar:null,
+        cidade:cidadeAlvo,
+        destino:destinoTexto,
+        origem:origemAtual,
+        companhia:ent.companhia||$('companhia').value,
+        lugares:baseLocal.slice(0,12)
+      },
+      trabalho,
+      parcial=>{renderResposta(caixa,parcial,{fonte:'🤖 IA escrevendo ideias em '+destinoTexto+'…',expandida:true});},
+      motivo=>Core.montarFallbackLivre({pedido,interpretado:ent,destino:destinoTexto,lugares:baseLocal,motivo})
+    );
+    if(trabalho.cancelado)return;
+
+    if(resp.precisaOrigem){
+      renderResposta(caixa,resp.texto,{
+        fonte:'📍 Ponto de partida necessário',
+        blocoExtra:criarBlocoPedirOrigem(()=>pedirIdeias())
+      });
+      trabalho.concluir('Informe sua cidade ou libere o GPS para continuar.');
+      return;
+    }
+
+    if(resp.origemResolvida&&resp.origemResolvida.lat!=null&&resp.origemResolvida.lon!=null){
+      salvarOrigemBoa(resp.origemResolvida,cidadeAlvo);
+      origemAtual=origem;
+      if(Rec&&Rec.limparCachePerto)Rec.limparCachePerto();
+    }
+
+    const descobertos=Array.isArray(resp.lugaresDescobertos)?resp.lugaresDescobertos:[];
+    const combinados=Core.deduplicarLugares([...descobertos,...baseLocal]);
+    if(combinados.length){
+      lugares=combinados.map(l=>({
+        ...l,
+        distanciaKm:(origemAtual&&l.lat!=null)?distKm(origemAtual,{lat:l.lat,lon:l.lon}):l.distanciaKm,
+        rumo:(origemAtual&&l.lat!=null)?rumo(origemAtual,{lat:l.lat,lon:l.lon}):(l.rumo??Math.random()*6.28)
+      }));
+      iniciarRevelacao();
+      mostrar(catAlvo);
+      if(window.__radar3d)window.__radar3d.lugares();
+    }
+
+    const blocoEv=(Rec&&Array.isArray(resp.evidencias)&&resp.evidencias.length)
+      ?Rec.criarBlocoEvidenciasBusca(resp.evidencias,resp.fontesWeb,{lugaresBase:combinados})
+      :null;
+    const rotulo=resp.contingencia
+      ?'💡 Ideias com fontes reais — '+(origemAtual?origemAtual.nome:destinoTexto)
+      :'🤖 IA ('+(resp.fonte||'Radar')+') — Ideias em '+(origemAtual?origemAtual.nome:destinoTexto);
+    renderResposta(caixa,resp.texto,{
+      fonte:rotulo,
+      blocoExtra:blocoEv,
+      lugaresAcoes:selecionarLugaresCitados(combinados,resp.texto,5)
+    });
+    trabalho.concluir('Ideias reais prontas para '+(origemAtual?origemAtual.nome:destinoTexto)+'.');
+  }catch(e){
+    if(trabalho.cancelado){renderResposta(caixa,'Procura de ideias cancelada por você.',{fonte:'Cancelado'});return;}
+    renderResposta(caixa,'Não consegui concluir a busca de ideias agora ('+mensagemErro(e)+'). Tente novamente em instantes.',{fonte:'Ideias com IA'});
+    trabalho.concluir('Tente novamente em instantes.');
   }
 }
 
@@ -2092,6 +2399,7 @@ async function pedirComparacao(){
 
 $('btnBuscar').onclick=()=>buscar();
 $('btnIdeias').onclick=pedirIdeias;
+$('ideiaPedido').addEventListener('keydown',e=>{if(e.key==='Enter')pedirIdeias();});
 $('btnComparar').onclick=pedirComparacao;
 $('btnLivre').onclick=()=>buscarLivre();
 $('livre').addEventListener('keydown',e=>{if(e.key==='Enter')buscarLivre();});
@@ -2100,11 +2408,18 @@ document.querySelectorAll('.exemplos button').forEach(b=>b.onclick=()=>{$('livre
 $('btnRoteiro').onclick=async()=>{
   const destinoDigitado=$('destino').value.trim();
   const cidadeDigitada=$('cidade').value.trim();
-  const destino=destinoDigitado||cidadeDigitada||(origem?(origem.consulta||origem.nome):'')||localStorage.getItem('radar-cidade')||'';
+  const gpsAtivo=(origem&&origem.consulta==='sua localização'&&origem.lat!=null)?origem:null;
+  const destino=destinoDigitado||cidadeDigitada||(gpsAtivo?gpsAtivo.nome:'');
   const caixa=$('roteiro');
-  if(!destino){renderResposta(caixa,'Coloque pra onde você vai (ou preencha “Sua cidade ou bairro”) que a IA monta o roteiro.',{fonte:'Roteiro automático'});return;}
-  if(!destinoDigitado)$('destino').value=destino;
-  if(!cidadeDigitada)$('cidade').value=destino;
+  if(!destino){
+    renderResposta(caixa,'Coloque pra onde você vai (qualquer cidade ou bairro do Brasil), preencha “Sua cidade ou bairro” ou libere sua localização GPS para montar o roteiro.',{
+      fonte:'📍 Ponto de partida necessário',
+      blocoExtra:criarBlocoPedirOrigem(()=>$('btnRoteiro').click())
+    });
+    return;
+  }
+  if(!destinoDigitado&&cidadeDigitada)$('destino').value=cidadeDigitada;
+  if(!cidadeDigitada&&destinoDigitado){$('cidade').value=destinoDigitado;atualizarResumoOrigem();}
 
   const clima=$('clima').value;
   const companhia=$('companhia').value;
@@ -2225,6 +2540,8 @@ if(window.RadarRecursos){
     },
     executarBuscaLivre:()=>buscarLivre(),
     executarComparacao:()=>pedirComparacao(),
+    pedirIdeiasLugar:(lugar)=>pedirIdeiasParaLugar(lugar),
+    atualizarResumoOrigem:()=>atualizarResumoOrigem(),
     iniciarTrabalhoIA,
     chamarIA
   });

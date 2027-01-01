@@ -211,7 +211,7 @@
       .replace(/(?:at[eé]|no\s+m[aá]ximo|raio\s+de|dentro\s+de|menos\s+de)\s*\d+(?:[.,]\d+)?\s*(?:km|quil[oô]metros?|m|metros?)\b/gi, ' ')
       .replace(/(?:at[eé]|no\s+m[aá]ximo|teto\s+de)\s*(?:r\$\s*)?\d+(?:[.,]\d+)?\b/gi, ' ');
     const extras = [];
-    const ignorar = /^(avaliac|nota|preco|valor|r\$|casal|amigos|grupo|familia|parceir|namorad|esposa|marido|bom|boa|otim|barat|perto|proximo|aqui|mim|agora|hoje|noite|dia|finais|fim|desconto|promocao|sp|rj|mg|abc|paulista|santo|sao|centro)/;
+    const ignorar = /^(avaliac|nota|preco|valor|r\$|casal|amigos|grupo|familia|parceir|namorad|esposa|marido|bom|boa|otim|barat|perto|proximo|aqui|mim|agora|hoje|noite|dia|finais|fim|desconto|promocao|centro)$/;
     const re = /\b(?:com|que\s+tenha|que\s+possua|que\s+aceita|que\s+aceite|possui)\s+([a-zà-ú0-9][a-zà-ú0-9\s-]{2,34}?)(?=\s*(?:,|;|\.|!|\?|\be\s+com\b|\bcom\b|\bem\b|\bna\b|\bno\b|\bperto\b|\bat[eé]\b|\bpara\b|\bpra\b|\bque\b|\bnum\b|\braio\b|$))/gi;
     let m;
     while ((m = re.exec(bruto)) !== null) {
@@ -246,7 +246,7 @@
       /(?:\b(?:em|na|no|perto\s+de|próximo\s+a|proximo\s+a|região\s+de|regiao\s+de)\s+)([A-ZÀ-Úa-zà-ú0-9][A-ZÀ-Úa-zà-ú0-9\s,'-]{1,45})$/i,
       /(?:\b(?:em|na|no)\s+)([A-ZÀ-Ú][A-Za-zÀ-ú0-9\s'-]{1,40}?)(?=\s+(?:com|até|ate|para|pra|barato|bom|boa|que|e\s+com|de\s+até|,|$))/i
     ];
-    const palavrasNaoLugar = /^(casal|grupo|familia|família|amigos|turma|sozinho|acompanhado|dois|a dois|noite|dia|finais de semana|fim de semana|geral|conta|sp\s+ou|promo[cç][aã]o|mim|casa|local|raio|maximo|minha\s+regiao|regiao|area\s+externa)$/i;
+    const palavrasNaoLugar = /^(casal|grupo|familia|família|amigos|turma|sozinho|acompanhado|dois|a dois|noite|dia|finais de semana|fim de semana|geral|conta|promo[cç][aã]o|mim|casa|local|raio|maximo|minha\s+regiao|regiao|area\s+externa|brasil)$/i;
     for (const re of padroes) {
       const m = bruto.match(re);
       if (!m || !m[1]) continue;

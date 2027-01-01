@@ -307,7 +307,29 @@
           </div>
           ${linhas.join('')}
           <div class="recEvMeta">${metaExtra.join(' · ')}</div>
+          <div class="recCardAcoes">
+            <button type="button" class="btnIdeiasCard" data-ev-ideias="1">💡 Ideias aqui</button>
+          </div>
         `;
+        const btnEvIdeias = card.querySelector('[data-ev-ideias]');
+        if (btnEvIdeias) {
+          btnEvIdeias.onclick = () => {
+            if (!ctx || !ctx.pedirIdeiasLugar) return;
+            const listaRef = Array.isArray(opts.lugaresBase) ? opts.lugaresBase : [];
+            const encontrado = listaRef.find(x => x && Core.normalizarTexto(x.nome) === Core.normalizarTexto(ev.nome));
+            const alvo = encontrado || {
+              nome: ev.nome,
+              categoria: ev.categoria || 'Lugar',
+              distanciaKm: ev.distanciaKm,
+              endereco: ev.endereco || 'não divulgado',
+              horario: ev.horario || 'não divulgado',
+              telefone: ev.telefone || 'não divulgado',
+              site: ev.site || 'não divulgado',
+              comodidades: (ev.confirmado || []).map(c => c.atributo)
+            };
+            ctx.pedirIdeiasLugar(alvo);
+          };
+        }
         grid.appendChild(card);
       });
       wrap.appendChild(grid);
@@ -402,7 +424,7 @@
     const favs = listarFavoritos();
     const precosSalvos = lerJSON(CHAVE_PRECOS, {});
     if (!favs.length) {
-      box.innerHTML = '<p class="recVazio">Nenhum lugar salvo ainda. Toque em <b>⭐ Favoritar</b> em qualquer lugar encontrado — fica salvo só neste aparelho, sem login.</p>';
+      box.innerHTML = '<p class="recVazio">Nenhum lugar salvo ainda. Toque em <b>☆ Favoritar</b> em qualquer lugar encontrado — fica salvo só neste aparelho, sem login.</p>';
       return;
     }
     box.innerHTML = favs.map((l, idx) => {
@@ -425,6 +447,7 @@
         ${alertaHtml}
         <div class="recCardAcoes">
           <button type="button" class="gpsAcaoPrincipal" data-fav-gps="${idx}">🧭 Mapa GPS</button>
+          <button type="button" class="btnIdeiasCard" data-fav-ideias="${idx}">💡 Ideias aqui</button>
           <a class="recBtnWa" target="_blank" rel="noopener" href="${esc(linkWhatsAppLugar(l))}">💬 WhatsApp</a>
           <button type="button" class="recBtnSec" data-fav-rem="${idx}">✕ Remover</button>
         </div>
@@ -437,6 +460,10 @@
         registrarHistorico({ tipo: 'lugar', texto: l.nome, detalhe: l.categoria || '', lugar: l });
         window.RadarGPS.abrir(l, ctx ? ctx.getOrigem() : null);
       }
+    });
+    box.querySelectorAll('[data-fav-ideias]').forEach(b => b.onclick = () => {
+      const l = favs[+b.dataset.favIdeias];
+      if (l && ctx && ctx.pedirIdeiasLugar) ctx.pedirIdeiasLugar(l);
     });
     box.querySelectorAll('[data-fav-rem]').forEach(b => b.onclick = () => {
       const l = favs[+b.dataset.favRem];
@@ -588,6 +615,7 @@
         <div class="recCardMeta">${htmlStatusHorario(l.horario)}${l.horario && l.horario !== 'não divulgado' ? ` <small>(${esc(l.horario)})</small>` : ''} · Endereço: ${esc(Core.campoOuNaoDivulgado(l.endereco))}</div>
         <div class="recCardAcoes">
           <button type="button" class="gpsAcaoPrincipal" data-perto-gps="${idx}">🧭 Ir agora / GPS</button>
+          <button type="button" class="btnIdeiasCard" data-perto-ideias="${idx}">💡 Ideias aqui</button>
           <button type="button" class="recBtnSec${fav ? ' ativo' : ''}" data-perto-fav="${idx}">${fav ? '★ Salvo' : '☆ Favoritar'}</button>
           <a class="recBtnWa" target="_blank" rel="noopener" href="${esc(linkWhatsAppLugar(l))}">💬 WhatsApp</a>
         </div>
@@ -601,17 +629,25 @@
         window.RadarGPS.abrir(l, ctx ? ctx.getOrigem() : null);
       }
     });
+    box.querySelectorAll('[data-perto-ideias]').forEach(b => b.onclick = () => {
+      const l = filtrados[+b.dataset.pertoIdeias]?.lugar;
+      if (l && ctx && ctx.pedirIdeiasLugar) ctx.pedirIdeiasLugar(l);
+    });
     box.querySelectorAll('[data-perto-fav]').forEach(b => b.onclick = () => {
       const l = filtrados[+b.dataset.pertoFav]?.lugar;
       if (l) { alternarFavorito(l); renderPerto(); }
     });
   }
 
+  function limparCachePerto() {
+    pertoCache = [];
+  }
+
   async function atualizarPertoDeMimAgora() {
     const btn = document.getElementById('btnPertoAgora');
     const box = document.getElementById('listaPerto');
     if (btn) btn.disabled = true;
-    if (box) box.innerHTML = '<p class="recVazio">Buscando lugares reais perto de você agora e conferindo horários divulgados…</p>';
+    if (box) box.innerHTML = '<p class="recVazio">Buscando lugares reais perto da sua localização ou cidade digitada e conferindo horários divulgados…</p>';
     try {
       const origemAtual = await ctx.resolverOrigemAtual();
       const catsBusca = ['comer', 'bares', 'motel', 'lazer'];
@@ -627,7 +663,7 @@
       pertoCache = Core.deduplicarLugares(coletados);
       renderPerto();
     } catch (e) {
-      if (box) box.innerHTML = `<p class="recVazio">Não consegui localizar sua posição agora (${esc(e.message || 'erro')}). Digite sua cidade em "Sua cidade ou bairro" e tente novamente.</p>`;
+      if (box) box.innerHTML = `<p class="recVazio">${esc(e.message || 'Informe sua cidade/bairro em "Sua cidade ou bairro" ou libere o GPS para ver lugares perto de você.')}</p>`;
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -642,10 +678,10 @@
     if (statusSel) {
       statusSel.textContent = selecionados.length
         ? `Selecionados (${selecionados.length}/3): ${selecionados.map(l => l.nome).join(' × ')}`
-        : 'Marque 2 ou 3 lugares clicando em "Comparar" nos cartões da lista (ou escolha nos Favoritos).';
+        : 'Marque 2 ou 3 lugares clicando em "Comparar" nos cartões da lista de lugares achados.';
     }
     if (selecionados.length < 2) {
-      box.innerHTML = '<p class="recVazio">Marque <b>2 ou 3 lugares</b> para ver a tabela lado a lado com distância, horário divulgado, preço/nota (só quando divulgados) e comodidades com fonte.</p>';
+      box.innerHTML = '<p class="recVazio">Marque <b>2 ou 3 lugares</b> clicando em "Comparar" nos cartões de lugares achados para ver a tabela lado a lado com distância, horário divulgado, preço/nota (só quando divulgados) e comodidades com fonte.</p>';
       return;
     }
     const cols = selecionados.map(l => {
@@ -679,6 +715,7 @@
         </dl>
         <div class="recCardAcoes">
           <button type="button" class="gpsAcaoPrincipal" data-comp-gps="${esc(l.nome)}">🧭 GPS</button>
+          <button type="button" class="btnIdeiasCard" data-comp-ideias="${esc(l.nome)}">💡 Ideias aqui</button>
           <a class="recBtnWa" target="_blank" rel="noopener" href="${esc(linkWhatsAppLugar(l))}">💬 WhatsApp</a>
         </div>
       </div>`;
@@ -690,6 +727,10 @@
     box.querySelectorAll('[data-comp-gps]').forEach(b => b.onclick = () => {
       const alvo = selecionados.find(x => x.nome === b.dataset.compGps);
       if (alvo && window.RadarGPS) window.RadarGPS.abrir(alvo, ctx.getOrigem());
+    });
+    box.querySelectorAll('[data-comp-ideias]').forEach(b => b.onclick = () => {
+      const alvo = selecionados.find(x => x.nome === b.dataset.compIdeias);
+      if (alvo && ctx && ctx.pedirIdeiasLugar) ctx.pedirIdeiasLugar(alvo);
     });
   }
 
@@ -823,16 +864,20 @@
       </div>
       <div class="recCasalResumo">${resumoOrc}</div>
       <div class="recCardAcoes">
-        ${calc.jantar.lugar ? '<button type="button" class="gpsAcaoPrincipal" id="btnCasalGpsJ">🧭 GPS Jantar</button>' : ''}
-        ${calc.motel.lugar ? '<button type="button" class="gpsAcaoPrincipal" id="btnCasalGpsM">🧭 GPS Motel</button>' : ''}
+        ${calc.jantar.lugar ? '<button type="button" class="gpsAcaoPrincipal" id="btnCasalGpsJ">🧭 GPS Jantar</button><button type="button" class="btnIdeiasCard" id="btnCasalIdeiasJ">💡 Ideias aqui (Jantar)</button>' : ''}
+        ${calc.motel.lugar ? '<button type="button" class="gpsAcaoPrincipal" id="btnCasalGpsM">🧭 GPS Motel</button><button type="button" class="btnIdeiasCard" id="btnCasalIdeiasM">💡 Ideias aqui (Motel)</button>' : ''}
         <a class="recBtnWa" target="_blank" rel="noopener" href="${esc(linkWhatsAppRoteiro('Noite Casal — Radar PVSR', textoShare, paradas))}">💬 Enviar no WhatsApp</a>
       </div>
     </div>`;
 
     const bj = document.getElementById('btnCasalGpsJ');
     const bm = document.getElementById('btnCasalGpsM');
+    const bij = document.getElementById('btnCasalIdeiasJ');
+    const bim = document.getElementById('btnCasalIdeiasM');
     if (bj && calc.jantar.lugar) bj.onclick = () => window.RadarGPS && window.RadarGPS.abrir(calc.jantar.lugar, ctx.getOrigem());
     if (bm && calc.motel.lugar) bm.onclick = () => window.RadarGPS && window.RadarGPS.abrir(calc.motel.lugar, ctx.getOrigem());
+    if (bij && calc.jantar.lugar) bij.onclick = () => ctx && ctx.pedirIdeiasLugar && ctx.pedirIdeiasLugar(calc.jantar.lugar);
+    if (bim && calc.motel.lugar) bim.onclick = () => ctx && ctx.pedirIdeiasLugar && ctx.pedirIdeiasLugar(calc.motel.lugar);
   }
 
   /* ----- Aba Concierge IA + Voz + Memória Local + Auto-Ajuste (Pacote 5) ----- */
@@ -886,6 +931,7 @@
           <div class="recCardMeta">${htmlStatusHorario(l.horario)} ${avisoFechado} · ${esc(Core.campoOuNaoDivulgado(l.endereco))}</div>
           <div class="recCardAcoes">
             <button type="button" class="gpsAcaoPrincipal" data-cpar-gps="${idx}">🧭 Mapa GPS</button>
+            <button type="button" class="btnIdeiasCard" data-cpar-ideias="${idx}">💡 Ideias aqui</button>
             <button type="button" class="recBtnSec" data-cpar-swap="${idx}">🔄 Fechou/Lotou — trocar</button>
             <a class="recBtnWa" target="_blank" rel="noopener" href="${esc(linkWhatsAppLugar(l))}">💬 WhatsApp</a>
           </div>
@@ -907,6 +953,10 @@
     box.querySelectorAll('[data-cpar-gps]').forEach(b => b.onclick = () => {
       const l = paradasConcierge[+b.dataset.cparGps];
       if (l && window.RadarGPS) window.RadarGPS.abrir(l, ctx.getOrigem());
+    });
+    box.querySelectorAll('[data-cpar-ideias]').forEach(b => b.onclick = () => {
+      const l = paradasConcierge[+b.dataset.cparIdeias];
+      if (l && ctx && ctx.pedirIdeiasLugar) ctx.pedirIdeiasLugar(l);
     });
     box.querySelectorAll('[data-cpar-swap]').forEach(b => b.onclick = () => {
       const idx = +b.dataset.cparSwap;
@@ -970,12 +1020,25 @@
     });
 
     try {
-      let origemAtual = ctx.getOrigem();
+      const cidadeInp = document.getElementById('cidade');
+      if (ent.regiao && cidadeInp && !cidadeInp.value.trim()) {
+        cidadeInp.value = ent.regiao;
+        if (ctx && ctx.atualizarResumoOrigem) ctx.atualizarResumoOrigem();
+      }
+      let origemAtual = null;
       try {
         origemAtual = await ctx.resolverOrigemAtual();
-      } catch (e) {}
+      } catch (e) {
+        chatHistorico.push({
+          quem: 'Concierge',
+          texto: 'Para montar opções reais perto de você em qualquer lugar do Brasil, digite sua cidade/bairro em "Sua cidade ou bairro" no topo da página, libere o GPS em "📍 Usar minha localização" ou inclua a cidade no pedido (ex.: "monta minha noite com R$ 300 em Recife").'
+        });
+        renderChatConcierge();
+        trabalho.concluir('Aguardando sua cidade ou localização.');
+        return;
+      }
 
-      trabalho.etapa(1, 'Reunindo lugares reais perto de você…');
+      trabalho.etapa(1, `Reunindo lugares reais em ${origemAtual ? origemAtual.nome : 'sua região'}…`);
       let todos = ctx.coletarTodosLugares();
       const querNoite = /(noite|casal|motel|jantar|r\$|\d{3})/i.test(pedido);
       if (origemAtual && todos.filter(l => l.categoriaId === 'comer').length < 3) {
@@ -1246,6 +1309,7 @@
     renderCompararPainel,
     atualizarContadoresAbas,
     renderPerto,
+    limparCachePerto,
     preencherSeletoresCasal,
     trocarParadaConcierge,
     enviarConcierge

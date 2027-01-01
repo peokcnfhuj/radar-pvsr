@@ -2620,7 +2620,7 @@
       larguraPx: estado.paddingCacheW,
       alturaPx: estado.paddingCacheH
     });
-    const centro = estado.ultimaPos || estado.origemAtual || estado.destino || { lat: -23.5505, lon: -46.6333 };
+    const centro = estado.ultimaPos || estado.origemAtual || estado.destino || { lat: 0, lon: 0 };
     const softwareGL = ehSoftwareWebGL();
     const pixelRatioAlvo = softwareGL ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
 
@@ -2780,7 +2780,7 @@
       $('gpsModoBadge').textContent = 'Modo texto';
       return false;
     }
-    const centro = estado.ultimaPos || estado.origemAtual || estado.destino || { lat: -23.5505, lon: -46.6333 };
+    const centro = estado.ultimaPos || estado.origemAtual || estado.destino || { lat: 0, lon: 0 };
     const map = window.L.map(cont, { zoomControl: true, zoomAnimation: false, fadeAnimation: false }).setView([Number(centro.lat), Number(centro.lon)], 16);
     window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,

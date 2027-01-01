@@ -289,7 +289,249 @@
     return 1050;
   }
 
-  // Converte polígonos reais de way["building"] do Overpass/OSM em FeatureCollection GeoJSON para preencher áreas com cobertura parcial de tiles
+  // Classifica uma edificação real do OSM em 'casa' (telhado inclinado), 'comercio' (vitrine + toldo) ou 'predio' (torre com janelas e laje)
+  function classificarEdificacaoOSM(tags, alturaM, areaM2) {
+    const t = tags || {};
+    const b = String(t.building || '').toLowerCase();
+    const temComercio = !!(t.shop || t.amenity || t.tourism || /^(retail|commercial|supermarket|kiosk|shop|store|service|hotel|motel)$/i.test(b));
+    if (temComercio && (!Number.isFinite(alturaM) || alturaM <= 14)) {
+      return 'comercio';
+    }
+    if (/^(house|detached|semidetached_house|terrace|bungalow|villa|cabin|farm|chalet|shed|garage)$/i.test(b)) {
+      return 'casa';
+    }
+    if (/^(apartments|office|tower|skyscraper|hospital|university|hotel|dormitory|public|civic)$/i.test(b)) {
+      return 'predio';
+    }
+    if (Number.isFinite(alturaM) && alturaM >= 10.5) return 'predio';
+    if (Number.isFinite(areaM2) && areaM2 <= 210 && (!Number.isFinite(alturaM) || alturaM <= 8.5)) {
+      return 'casa';
+    }
+    if (temComercio) return 'predio';
+    return (Number.isFinite(alturaM) && alturaM <= 7.8) ? 'casa' : 'predio';
+  }
+
+  // Converte elementos reais do Overpass/OSM (way["building"] + node["shop"/"amenity"]) em especificações arquitetônicas 3D leves
+  // (posição real, largura, profundidade, altura, rotação alinhada à maior aresta, tipo: casa/comercio/predio e cor determinística).
+  function extrairEdificacoes3DOSM(elements, centro, maxItens) {
+    const limite = maxItens || 150;
+    const lista = Array.isArray(elements) ? elements : [];
+    const lat0 = (centro && numeroValido(centro.lat)) ? Number(centro.lat) : -23.55;
+    const kx = R_TERRA_M * Math.cos(lat0 * Math.PI / 180) * Math.PI / 180;
+    const ky = R_TERRA_M * Math.PI / 180;
+
+    const itens = [];
+    const ocupados = []; // [{lat, lon, r}] para não duplicar nó de loja sobre polígono já existente
+
+    // 1) Primeiro, polígonos reais de way["building"]
+    for (const el of lista) {
+      if (itens.length >= limite) break;
+      if (!el || el.type !== 'way' || !el.tags || !el.tags.building || !Array.isArray(el.geometry) || el.geometry.length < 3) continue;
+      const pts = [];
+      for (const pt of el.geometry) {
+        if (numeroValido(pt.lon) && numeroValido(pt.lat)) pts.push(pt);
+      }
+      if (pts.length < 3) continue;
+
+      let cLat = 0, cLon = 0;
+      const nUnico = (pts[0].lat === pts[pts.length - 1].lat && pts[0].lon === pts[pts.length - 1].lon) ? pts.length - 1 : pts.length;
+      if (nUnico < 3) continue;
+      for (let i = 0; i < nUnico; i++) {
+        cLat += Number(pts[i].lat);
+        cLon += Number(pts[i].lon);
+      }
+      cLat /= nUnico;
+      cLon /= nUnico;
+
+      // Encontra orientação da aresta mais longa para alinhar o prédio/casa exatamente à rua real
+      let melhorAng = 0;
+      let maiorAresta2 = 0;
+      const locais = [];
+      for (let i = 0; i < nUnico; i++) {
+        locais.push({
+          x: (Number(pts[i].lon) - cLon) * kx,
+          y: (Number(pts[i].lat) - cLat) * ky
+        });
+      }
+      for (let i = 0; i < nUnico; i++) {
+        const a = locais[i];
+        const b = locais[(i + 1) % nUnico];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > maiorAresta2) {
+          maiorAresta2 = d2;
+          melhorAng = Math.atan2(dy, dx);
+        }
+      }
+
+      // Bounding box orientada (OBB) em metros
+      const cosA = Math.cos(-melhorAng);
+      const sinA = Math.sin(-melhorAng);
+      let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+      for (const p of locais) {
+        const u = p.x * cosA - p.y * sinA;
+        const v = p.x * sinA + p.y * cosA;
+        if (u < minU) minU = u;
+        if (u > maxU) maxU = u;
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
+      }
+      const largura = clamp((maxU - minU) * 0.86, 4.5, 28);
+      const profundidade = clamp((maxV - minV) * 0.86, 4.5, 24);
+      const areaM2 = largura * profundidade;
+
+      const t = el.tags;
+      const alturaTag = parseFloat(String(t.height || '').replace(',', '.'));
+      const andaresTag = parseFloat(String(t['building:levels'] || '').replace(',', '.'));
+      const hash = Math.abs(Math.sin((el.id || 1) * 12.9898 + cLat * 782.33));
+      let altura = 6.2;
+      if (Number.isFinite(alturaTag) && alturaTag >= 2.8 && alturaTag <= 240) {
+        altura = alturaTag;
+      } else if (Number.isFinite(andaresTag) && andaresTag >= 1 && andaresTag <= 70) {
+        altura = andaresTag * 3.2;
+      } else if (/^(house|detached|semidetached_house|bungalow|villa|shed|garage)$/i.test(String(t.building))) {
+        altura = 4.6 + (hash % 1) * 2.0;
+      } else if (/^(retail|commercial|supermarket|shop)$/i.test(String(t.building)) || t.shop || t.amenity) {
+        altura = 5.4 + (hash % 1) * 3.5;
+      } else if (/^(apartments|office|hotel|hospital)$/i.test(String(t.building))) {
+        altura = 14 + (hash % 1) * 16;
+      } else {
+        // Variação orgânica baseada na área real do lote (lotes compactos = casas/sobrados; lotes grandes = prédios)
+        altura = areaM2 > 420 ? (12 + (hash % 1) * 14) : (areaM2 > 220 ? (7.2 + (hash % 1) * 4.2) : (4.8 + (hash % 1) * 2.6));
+      }
+
+      const tipo = classificarEdificacaoOSM(t, altura, areaM2);
+      const raio = Math.max(largura, profundidade) * 0.52;
+      ocupados.push({ lat: cLat, lon: cLon, r: raio });
+      itens.push({
+        id: `w:${el.id || itens.length}`,
+        lat: cLat,
+        lon: cLon,
+        largura: Number(largura.toFixed(1)),
+        profundidade: Number(profundidade.toFixed(1)),
+        altura: Number(clamp(altura, 3.8, 28).toFixed(1)),
+        rotRad: Number(melhorAng.toFixed(3)),
+        tipo,
+        semente: Math.floor(hash * 10000)
+      });
+    }
+
+    // 2) Estabelecimentos reais mapeados como ponto no OSM (shop/amenity/tourism) que não caem dentro de um way["building"] já listado
+    for (const el of lista) {
+      if (itens.length >= limite) break;
+      if (!el || el.type !== 'node' || !el.tags || !numeroValido(el.lat) || !numeroValido(el.lon)) continue;
+      const t = el.tags;
+      if (!t.shop && !t.amenity && !t.tourism && !t.office) continue;
+      // Ignora mobiliário urbano (lixeiras, bancos, caixas eletrônicos, estacionamentos abertos)
+      if (/^(bench|waste_basket|parking|parking_space|bicycle_parking|atm|post_box|drinking_water|toilets|fountain|vending_machine|recycling)$/i.test(String(t.amenity || ''))) continue;
+
+      const lat = Number(el.lat), lon = Number(el.lon);
+      let dentroExistente = false;
+      for (const oc of ocupados) {
+        const dx = (lon - oc.lon) * kx;
+        const dy = (lat - oc.lat) * ky;
+        if (dx * dx + dy * dy < (oc.r + 6) * (oc.r + 6)) {
+          dentroExistente = true;
+          break;
+        }
+      }
+      if (dentroExistente) continue;
+
+      const hash = Math.abs(Math.sin((el.id || 1) * 43.17 + lat * 913.7));
+      const ehHotelOuEscritorio = !!(t.office || /^(hotel|motel|hospital|bank|clinic)$/i.test(String(t.tourism || t.amenity || '')));
+      const largura = ehHotelOuEscritorio ? (12 + (hash % 1) * 6) : (8.5 + (hash % 1) * 5.5);
+      const profundidade = ehHotelOuEscritorio ? (10 + ((hash * 7) % 1) * 5) : (7.5 + ((hash * 7) % 1) * 4);
+      const altura = ehHotelOuEscritorio ? (11 + (hash % 1) * 10) : (5.2 + (hash % 1) * 2.8);
+      ocupados.push({ lat, lon, r: Math.max(largura, profundidade) * 0.5 });
+      itens.push({
+        id: `n:${el.id || itens.length}`,
+        lat,
+        lon,
+        largura: Number(largura.toFixed(1)),
+        profundidade: Number(profundidade.toFixed(1)),
+        altura: Number(altura.toFixed(1)),
+        rotRad: Number((((hash * 3.14) % 1.57) - 0.78).toFixed(3)),
+        tipo: ehHotelOuEscritorio ? 'predio' : 'comercio',
+        semente: Math.floor(hash * 10000)
+      });
+    }
+
+    // Ordena por proximidade ao centro (prioridade de renderização ao redor do carro)
+    if (centro && numeroValido(centro.lat) && numeroValido(centro.lon)) {
+      itens.sort((a, b) => {
+        const da = (a.lat - centro.lat) ** 2 + (a.lon - centro.lon) ** 2;
+        const db = (b.lat - centro.lat) ** 2 + (b.lon - centro.lon) ** 2;
+        return da - db;
+      });
+    }
+    return itens.slice(0, limite);
+  }
+
+  // Teste geométrico ultra-rápido (0.01ms): retorna true SOMENTE se o prédio estiver no corredor estreito entre a lente da câmera e o carro tampando a vista
+  function estaNoConeCameraCarro(predioXY, carroXY, cameraXY, raioPrd) {
+    if (!predioXY || !carroXY || !cameraXY) return false;
+    const vx = carroXY.x - cameraXY.x;
+    const vz = carroXY.z - cameraXY.z;
+    const len2 = vx * vx + vz * vz;
+    if (len2 < 16) return false;
+    const len = Math.sqrt(len2);
+    const px = predioXY.x - cameraXY.x;
+    const pz = predioXY.z - cameraXY.z;
+    // Projeção escalar ao longo do segmento câmera -> carro (t = 0 na lente, t = 1 no carro)
+    const t = (px * vx + pz * vz) / len2;
+    // Considera de 12m atrás da lente até 6m antes do carro (nunca esconde prédios à frente nem nas laterais)
+    const tMin = -12 / len;
+    const tMax = Math.max(0.15, (len - 4) / len);
+    if (t < tMin || t > tMax) return false;
+
+    const projX = cameraXY.x + clamp(t, 0, 1) * vx;
+    const projZ = cameraXY.z + clamp(t, 0, 1) * vz;
+    const distLateral = Math.hypot(predioXY.x - projX, predioXY.z - projZ);
+    const r = Number.isFinite(raioPrd) ? Math.min(18, raioPrd * 0.65) : 6;
+    // Se um prédio alto estiver encostado na própria lente da câmera (ruas estreitas), deixa-o translúcido
+    if (t <= 0.35 && Math.hypot(px, pz) <= 20 + r) return true;
+    // Cone estreito perto do carro (~8.5m) abrindo um pouco perto da lente da câmera (~18m)
+    const margemCone = lerp(18, 8.5, clamp(t, 0, 1));
+    return distLateral <= (margemCone + r);
+  }
+
+  // Gera posições reais de postes de iluminação ao longo da calçada da rota (espaçados a cada ~52m, alternando lados)
+  function gerarPostesAoLongoDaRota(coordsGeoJSON, maxPostes) {
+    const limite = maxPostes || 36;
+    if (!Array.isArray(coordsGeoJSON) || coordsGeoJSON.length < 2) return [];
+    const postes = [];
+    let acumulado = 22;
+    let lado = 1;
+    for (let i = 0; i < coordsGeoJSON.length - 1 && postes.length < limite; i++) {
+      const a = { lon: coordsGeoJSON[i][0], lat: coordsGeoJSON[i][1] };
+      const b = { lon: coordsGeoJSON[i + 1][0], lat: coordsGeoJSON[i + 1][1] };
+      const segM = haversineMetros(a, b);
+      if (!Number.isFinite(segM) || segM < 2) continue;
+      const brg = calcularBearing(a, b);
+      let cursor = acumulado;
+      while (cursor <= segM && postes.length < limite) {
+        const frac = cursor / segM;
+        const base = {
+          lat: a.lat + (b.lat - a.lat) * frac,
+          lon: a.lon + (b.lon - a.lon) * frac
+        };
+        const brgCalcada = (brg + (lado > 0 ? 90 : 270)) % 360;
+        const pt = deslocarPontoMetros(base, brgCalcada, 7.2);
+        postes.push({
+          lat: pt.lat,
+          lon: pt.lon,
+          bearing: (brg + (lado > 0 ? 270 : 90)) % 360
+        });
+        lado = -lado;
+        cursor += 54;
+      }
+      acumulado = cursor - segM;
+    }
+    return postes;
+  }
+
+  // Converte polígonos reais de way["building"] do Overpass/OSM em FeatureCollection GeoJSON (mantido por compatibilidade)
   function extrairPrediosOSMParaGeoJSON(elements, maxPredios) {
     const limite = maxPredios || 180;
     const features = [];
@@ -604,14 +846,14 @@
     const bonusManobra = fatorManobra * (emCurva ? 0.55 : 0.3);
     const zoom = Number(clamp(zoomBase + bonusManobra, 16.5, 19.9).toFixed(2));
 
-    // Pitch bem baixo e imersivo colado atrás do carro (~73° urbano até ~65° rodovia)
+    // Câmera baixa atrás do carro (pitch ~70.5° urbano até ~67° rodovia): enquadra o céu azul amplo no topo igual às referências
     const pitchBase = dirigindo === false
       ? 68
-      : lerp(73.5, 65.5, clamp(v / 110, 0, 1)) + fatorManobra * 1.5;
-    const pitch = Number(clamp(pitchBase, 64, 75).toFixed(1));
+      : lerp(70.5, 66.5, clamp(v / 110, 0, 1)) + fatorManobra * 1.0;
+    const pitch = Number(clamp(pitchBase, 65, 72).toFixed(1));
 
-    // Padding superior posiciona o carro 3D grande no terço inferior com a pista longa à frente
-    const lookAheadPaddingRatio = dirigindo === false ? 0.28 : 0.38;
+    // Padding superior posiciona o carro 3D grande no terço inferior com a pista longa e céu azul visível no topo
+    const lookAheadPaddingRatio = dirigindo === false ? 0.30 : 0.35;
     return { zoom, pitch, lookAheadPaddingRatio };
   }
 
@@ -820,6 +1062,10 @@
     criarCorredorVisaoCamera,
     avancarEstadoSuave,
     calcularDuracaoCameraSuave,
+    classificarEdificacaoOSM,
+    extrairEdificacoes3DOSM,
+    estaNoConeCameraCarro,
+    gerarPostesAoLongoDaRota,
     extrairPrediosOSMParaGeoJSON,
     calcularVelocidadeRealGPS,
     formatarDistanciaCurta,

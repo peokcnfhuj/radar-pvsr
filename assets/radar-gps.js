@@ -57,6 +57,10 @@
     ultimaOclusaoMs: 0,
     prediosLocalPos: null,
     prediosLocalSeq: 0,
+    prediosLocalTentativaMs: 0,
+    fonteVetorialGL: null,
+    edificacoes3D: [],
+    filtroDistanciaPrediosPos: null,
     camSeguindoCarro: false,
     ultimaCamPos: null,
     paddingCacheH: 0,
@@ -109,6 +113,19 @@
     try {
       const c = document.createElement('canvas');
       return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl')));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function ehSoftwareWebGL() {
+    try {
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl2') || c.getContext('webgl');
+      if (!gl) return false;
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const rendererStr = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : String(gl.getParameter(gl.RENDERER) || '');
+      return /SwiftShader|llvmpipe|Software|Mesa/i.test(rendererStr);
     } catch (e) {
       return false;
     }
@@ -219,7 +236,7 @@
             </div>
           </div>
           <div class="gpsTopAcoes">
-            <button type="button" class="gpsBtnMini" id="gpsBtnVoz" aria-label="Ligar ou desligar voz">🔊 Voz</button>
+            <button type="button" class="gpsBtnMini" id="gpsBtnVoz" aria-label="Ligar ou desligar voz" aria-pressed="true"></button>
             <button type="button" class="gpsBtnMini" id="gpsBtnRepetir" aria-label="Repetir instrução">🔁 Repetir</button>
             <button type="button" class="gpsBtnSair" id="gpsBtnFechar">✕ Sair</button>
           </div>
@@ -335,10 +352,14 @@
     return div;
   }
 
+  const SVG_VOZ_ON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9.5 9.5 0 0 1 0 14"/></svg>';
+  const SVG_VOZ_OFF = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
+
   function atualizarBotaoVoz() {
     const b = $('gpsBtnVoz');
     if (!b) return;
-    b.textContent = estado.vozAtiva ? '🔊 Voz' : '🔇 Mudo';
+    b.innerHTML = estado.vozAtiva ? `${SVG_VOZ_ON}Voz` : `${SVG_VOZ_OFF}Mudo`;
+    b.setAttribute('aria-pressed', estado.vozAtiva ? 'true' : 'false');
     b.classList.toggle('desligado', !estado.vozAtiva);
   }
 
@@ -569,18 +590,198 @@
     return grupo;
   }
 
+  /* ===== Texturas procedurais leves (Canvas 2D em memória, ZERO 404) para casas, prédios e comércios 3D ===== */
+  function criarTexturasArquitetura3D(THREE) {
+    const configurarTex = (canvas, repX, repY) => {
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      if (repX || repY) tex.repeat.set(repX || 1, repY || 1);
+      tex.needsUpdate = true;
+      return tex;
+    };
+
+    // 1) Fachada de prédio (256x256): andares bem definidos, janelas azul-celeste com reflexo, hall térreo e sombra de apoio no chão
+    const cPred = document.createElement('canvas');
+    cPred.width = 256;
+    cPred.height = 256;
+    const pCtx = cPred.getContext('2d');
+    pCtx.fillStyle = '#f6f8fb';
+    pCtx.fillRect(0, 0, 256, 256);
+    for (let row = 0; row < 6; row++) {
+      const y = 12 + row * 34;
+      pCtx.fillStyle = '#dce5f0';
+      pCtx.fillRect(0, y + 26, 256, 4);
+      for (let col = 0; col < 5; col++) {
+        const x = 14 + col * 47;
+        pCtx.fillStyle = '#2d4663';
+        pCtx.fillRect(x, y, 34, 21);
+        const g = pCtx.createLinearGradient(x, y, x + 34, y + 21);
+        g.addColorStop(0, '#8ad0ff');
+        g.addColorStop(0.5, '#4c96dc');
+        g.addColorStop(1, '#2b66a3');
+        pCtx.fillStyle = g;
+        pCtx.fillRect(x + 3, y + 3, 28, 15);
+        pCtx.fillStyle = 'rgba(255,255,255,0.42)';
+        pCtx.fillRect(x + 5, y + 4, 8, 12);
+      }
+    }
+    // Térreo envidraçado + base de apoio
+    pCtx.fillStyle = '#cbd7e6';
+    pCtx.fillRect(0, 218, 256, 38);
+    for (let col = 0; col < 3; col++) {
+      const x = 18 + col * 78;
+      pCtx.fillStyle = '#263f5c';
+      pCtx.fillRect(x, 224, 62, 26);
+      pCtx.fillStyle = '#7ac5f8';
+      pCtx.fillRect(x + 3, 227, 56, 20);
+    }
+    pCtx.fillStyle = 'rgba(28,44,64,0.28)';
+    pCtx.fillRect(0, 246, 256, 10);
+
+    // 2) Fachada de casa (256x256): paredes aconchegantes com janelas simétricas de esquadria branca e rodapé firme (sem porta esticada)
+    const cCasa = document.createElement('canvas');
+    cCasa.width = 256;
+    cCasa.height = 256;
+    const hCtx = cCasa.getContext('2d');
+    hCtx.fillStyle = '#fdfaf4';
+    hCtx.fillRect(0, 0, 256, 256);
+    // Friso superior sob o beiral do telhado
+    hCtx.fillStyle = 'rgba(90,72,56,0.14)';
+    hCtx.fillRect(0, 0, 256, 14);
+    // 2 pavimentos leves de janelas residenciais nítidas com moldura branca
+    for (const ry of [44, 134]) {
+      for (let col = 0; col < 3; col++) {
+        const wx = 22 + col * 78;
+        // Sombra sutil do peitoril
+        hCtx.fillStyle = 'rgba(55,65,81,0.22)';
+        hCtx.fillRect(wx - 4, ry + 56, 64, 6);
+        // Moldura branca
+        hCtx.fillStyle = '#ffffff';
+        hCtx.fillRect(wx - 3, ry - 3, 62, 60);
+        // Vidro azul-celeste suave
+        const gw = hCtx.createLinearGradient(wx, ry, wx + 56, ry + 54);
+        gw.addColorStop(0, '#8dd0ff');
+        gw.addColorStop(1, '#4c8ec9');
+        hCtx.fillStyle = gw;
+        hCtx.fillRect(wx, ry, 56, 54);
+        // Esquadria interna em cruz
+        hCtx.fillStyle = '#ffffff';
+        hCtx.fillRect(wx + 26, ry, 4, 54);
+        hCtx.fillRect(wx, ry + 25, 56, 4);
+        hCtx.fillStyle = 'rgba(255,255,255,0.38)';
+        hCtx.fillRect(wx + 4, ry + 4, 14, 18);
+      }
+    }
+    // Rodapé de pedra + sombra de contato no chão
+    hCtx.fillStyle = '#c8c0b4';
+    hCtx.fillRect(0, 224, 256, 20);
+    hCtx.fillStyle = 'rgba(35,45,58,0.30)';
+    hCtx.fillRect(0, 244, 256, 12);
+
+    // 3) Fachada de estabelecimento/comércio (256x256): vitrine iluminada ampla + janelas superiores + rodapé de contato
+    const cCom = document.createElement('canvas');
+    cCom.width = 256;
+    cCom.height = 256;
+    const mCtx = cCom.getContext('2d');
+    mCtx.fillStyle = '#fafbfd';
+    mCtx.fillRect(0, 0, 256, 256);
+    mCtx.fillStyle = '#e5edf6';
+    mCtx.fillRect(0, 0, 256, 86);
+    for (let i = 0; i < 4; i++) {
+      mCtx.fillStyle = '#334e68';
+      mCtx.fillRect(16 + i * 58, 22, 44, 42);
+      mCtx.fillStyle = '#6db8f2';
+      mCtx.fillRect(20 + i * 58, 26, 36, 34);
+    }
+    // Faixa divisória do toldo
+    mCtx.fillStyle = '#cbd5e1';
+    mCtx.fillRect(0, 88, 256, 20);
+    // Vitrine comercial ampla e luminosa no térreo
+    mCtx.fillStyle = '#1e354f';
+    mCtx.fillRect(14, 118, 228, 122);
+    const gv = mCtx.createLinearGradient(14, 118, 242, 240);
+    gv.addColorStop(0, '#c8f0ff');
+    gv.addColorStop(0.45, '#6ec5fa');
+    gv.addColorStop(1, '#377fc4');
+    mCtx.fillStyle = gv;
+    mCtx.fillRect(20, 124, 216, 110);
+    // Montantes de alumínio + reflexo de vitrine
+    mCtx.fillStyle = '#e2e8f0';
+    mCtx.fillRect(90, 124, 5, 110);
+    mCtx.fillRect(162, 124, 5, 110);
+    mCtx.fillStyle = 'rgba(255,255,255,0.48)';
+    mCtx.fillRect(28, 132, 22, 86);
+    mCtx.fillRect(102, 132, 18, 86);
+    mCtx.fillStyle = 'rgba(25,40,60,0.32)';
+    mCtx.fillRect(0, 244, 256, 12);
+
+    // 4) Telhado de telhas cerâmicas/ardósia com relevo horizontal nítido
+    const cTel = document.createElement('canvas');
+    cTel.width = 128;
+    cTel.height = 128;
+    const tCtx = cTel.getContext('2d');
+    tCtx.fillStyle = '#f6efe8';
+    tCtx.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 128; y += 12) {
+      tCtx.fillStyle = 'rgba(55,24,10,0.20)';
+      tCtx.fillRect(0, y, 128, 3);
+      tCtx.fillStyle = 'rgba(255,255,255,0.22)';
+      tCtx.fillRect(0, y + 3, 128, 2);
+    }
+
+    return {
+      predio: configurarTex(cPred, 1, 1),
+      casa: configurarTex(cCasa, 1, 1),
+      comercio: configurarTex(cCom, 1, 1),
+      telhado: configurarTex(cTel, 2, 2)
+    };
+  }
+
+  // Geometria de telhado inclinado de duas águas (prisma triangular com beiral, apoiado em y=0..1, largura X=-0.56..+0.56, prof Z=-0.56..+0.56)
+  function criarGeometriaTelhadoDuasAguas(THREE) {
+    const hw = 0.56;
+    const hd = 0.56;
+    const h = 1.0;
+    // 2 águas inclinadas + 2 oitões triangulares (não-indexado para normais planas nítidas em cada água do telhado)
+    const verts = new Float32Array([
+      // Água frontal (+Z)
+      -hw, 0, hd,   hw, 0, hd,   hw, h, 0,
+      -hw, 0, hd,   hw, h, 0,   -hw, h, 0,
+      // Água traseira (-Z)
+       hw, 0, -hd, -hw, 0, -hd, -hw, h, 0,
+       hw, 0, -hd, -hw, h, 0,    hw, h, 0,
+      // Oitão direito (+X)
+       hw, 0, hd,   hw, 0, -hd,  hw, h, 0,
+      // Oitão esquerdo (-X)
+      -hw, 0, -hd, -hw, 0, hd,  -hw, h, 0
+    ]);
+    const uvs = new Float32Array([
+      0, 0, 1, 0, 1, 1,   0, 0, 1, 1, 0, 1,
+      0, 0, 1, 0, 1, 1,   0, 0, 1, 1, 0, 1,
+      0, 0, 1, 0, 0.5, 1,
+      0, 0, 1, 0, 0.5, 1
+    ]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   // Semáforo 3D real (poste + caixa + luzes vermelha/amarela/verde) somente onde OSM registra highway=traffic_signals
   function construirSemaforo3D(THREE) {
     const g = new THREE.Group();
-    const matPoste = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 });
-    const matCaixa = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.35 });
+    const matPoste = new THREE.MeshLambertMaterial({ color: 0x475569, emissive: 0x111827 });
+    const matCaixa = new THREE.MeshLambertMaterial({ color: 0x1e293b, emissive: 0x090d16 });
 
     const poste = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.2, 8), matPoste);
     poste.position.y = 2.6;
     const caixa = new THREE.Mesh(new THREE.BoxGeometry(0.86, 2.15, 0.64), matCaixa);
     caixa.position.y = 5.4;
 
-    const lenteGeo = new THREE.SphereGeometry(0.24, 10, 8);
+    const lenteGeo = new THREE.SphereGeometry(0.24, 8, 6);
     const lVerm = new THREE.Mesh(lenteGeo, new THREE.MeshBasicMaterial({ color: 0xef4444 }));
     lVerm.position.set(0, 6.02, 0.24);
     const lAmar = new THREE.Mesh(lenteGeo, new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
@@ -588,7 +789,6 @@
     const lVerd = new THREE.Mesh(lenteGeo, new THREE.MeshBasicMaterial({ color: 0x22c55e }));
     lVerd.position.set(0, 4.78, 0.24);
 
-    // Lentes também na face oposta para visibilidade em qualquer rumo de aproximação
     const lVermB = lVerm.clone(); lVermB.position.z = -0.24;
     const lAmarB = lAmar.clone(); lAmarB.position.z = -0.24;
     const lVerdB = lVerd.clone(); lVerdB.position.z = -0.24;
@@ -598,7 +798,9 @@
     return g;
   }
 
-  // Camada customizada WebGL/Three.js integrada ao MapLibre GL JS (carro 3D + semáforos 3D + árvores 3D em parques reais)
+  // Camada customizada WebGL/Three.js integrada ao MapLibre GL JS:
+  // carro 3D dourado + faixa 3D azul luminosa da rota + casas com telhado + prédios com janelas/cobertura +
+  // estabelecimentos com vitrine/toldo + árvores 3D + postes + semáforos + oclusão cirúrgica em tempo real
   function criarCamada3DThree(map, ancoraPos) {
     const THREE = window.THREE;
     if (!THREE || !window.maplibregl) return null;
@@ -609,32 +811,86 @@
     );
     const meterScale = originMerc.meterInMercatorCoordinateUnits();
 
+    const sceneRota = new THREE.Scene();
     const sceneAmbiente = new THREE.Scene();
     const sceneCarro = new THREE.Scene();
     const camera = new THREE.Camera();
 
-    // Iluminação 360° de estúdio diurno para destacar o carro dourado e o ambiente em qualquer rumo
+    // Iluminação diurna 360° rica e equilibrada: NENHUMA parede jamais fica preta ou sem contraste!
     function adicionarLuzes(destinoScene, ehCarro) {
-      destinoScene.add(new THREE.AmbientLight(ehCarro ? 0xfff6dc : 0xf8fafc, ehCarro ? 1.25 : 0.75));
-      destinoScene.add(new THREE.HemisphereLight(0xfffaf0, ehCarro ? 0x8a6116 : 0x475569, ehCarro ? 1.15 : 1.1));
-      const sun = new THREE.DirectionalLight(0xfff8e1, ehCarro ? 1.35 : 1.3);
-      sun.position.set(45, 110, 55);
+      destinoScene.add(new THREE.AmbientLight(ehCarro ? 0xfff6dc : 0xf4f8ff, ehCarro ? 1.25 : 0.85));
+      destinoScene.add(new THREE.HemisphereLight(0xf8fbff, ehCarro ? 0x8a6116 : 0xa3b7cc, ehCarro ? 1.15 : 1.05));
+      const sun = new THREE.DirectionalLight(0xfff9e8, ehCarro ? 1.35 : 0.92);
+      sun.position.set(55, 120, 65);
       destinoScene.add(sun);
-      const fill = new THREE.DirectionalLight(0xffe8a3, ehCarro ? 1.05 : 0.55);
-      fill.position.set(-45, 70, -55);
+      const fill = new THREE.DirectionalLight(0xdbeafe, ehCarro ? 1.05 : 0.55);
+      fill.position.set(-55, 75, -55);
       destinoScene.add(fill);
     }
     adicionarLuzes(sceneAmbiente, false);
     adicionarLuzes(sceneCarro, true);
 
+    const texturasArq = criarTexturasArquitetura3D(THREE);
+
+    // Geometrias base compartilhadas (pivotadas no chão y = 0 para assentamento perfeito)
+    const geoCaixaUnit = new THREE.BoxGeometry(1, 1, 1);
+    geoCaixaUnit.translate(0, 0.5, 0);
+    const geoTelhadoUnit = criarGeometriaTelhadoDuasAguas(THREE);
+    const geoToldoUnit = new THREE.BoxGeometry(1.0, 0.22, 1.35);
+    geoToldoUnit.rotateX(0.28);
+
+    // Materiais arquitetônicos compartilhados (sólidos + par translúcido só para o prédio entre câmera e carro; topo liso sem janelas)
+    const matPredioLadoS = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.predio });
+    const matPredioLadoG = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.predio, transparent: true, opacity: 0.17, depthWrite: false });
+    const matTopoLisoS = new THREE.MeshLambertMaterial({ color: 0xe6edf5 });
+    const matTopoLisoG = new THREE.MeshLambertMaterial({ color: 0xe6edf5, transparent: true, opacity: 0.14, depthWrite: false });
+    const matPredioSolido = [matPredioLadoS, matPredioLadoS, matTopoLisoS, matTopoLisoS, matPredioLadoS, matPredioLadoS];
+    const matPredioGhost = [matPredioLadoG, matPredioLadoG, matTopoLisoG, matTopoLisoG, matPredioLadoG, matPredioLadoG];
+
+    const matLajeSolido = new THREE.MeshLambertMaterial({ color: 0xe8eff7 });
+    const matLajeGhost = new THREE.MeshLambertMaterial({ color: 0xe8eff7, transparent: true, opacity: 0.14, depthWrite: false });
+    const matCoberturaSolido = new THREE.MeshLambertMaterial({ color: 0xcbd8e6 });
+    const matCoberturaGhost = new THREE.MeshLambertMaterial({ color: 0xcbd8e6, transparent: true, opacity: 0.14, depthWrite: false });
+
+    const matCasaLadoS = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.casa });
+    const matCasaLadoG = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.casa, transparent: true, opacity: 0.17, depthWrite: false });
+    const matCasaSolido = [matCasaLadoS, matCasaLadoS, matTopoLisoS, matTopoLisoS, matCasaLadoS, matCasaLadoS];
+    const matCasaGhost = [matCasaLadoG, matCasaLadoG, matTopoLisoG, matTopoLisoG, matCasaLadoG, matCasaLadoG];
+
+    const matTelhadoSolido = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.telhado });
+    const matTelhadoGhost = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.telhado, transparent: true, opacity: 0.17, depthWrite: false });
+
+    const matComLadoS = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.comercio });
+    const matComLadoG = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.comercio, transparent: true, opacity: 0.17, depthWrite: false });
+    const matComercioSolido = [matComLadoS, matComLadoS, matTopoLisoS, matTopoLisoS, matComLadoS, matComLadoS];
+    const matComercioGhost = [matComLadoG, matComLadoG, matTopoLisoG, matTopoLisoG, matComLadoG, matComLadoG];
+    const matToldoSolido = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const matToldoGhost = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false });
+
+    const materiaisCompartilhados = [
+      matPredioLadoS, matPredioLadoG, matTopoLisoS, matTopoLisoG,
+      matLajeSolido, matLajeGhost, matCoberturaSolido, matCoberturaGhost,
+      matCasaLadoS, matCasaLadoG, matTelhadoSolido, matTelhadoGhost,
+      matComLadoS, matComLadoG, matToldoSolido, matToldoGhost
+    ];
+
     const carroGrupo = construirCarro3D(THREE);
     sceneCarro.add(carroGrupo);
+
+    const grupoRota3D = new THREE.Group();
+    sceneRota.add(grupoRota3D);
+
+    const grupoArquitetura = new THREE.Group();
+    sceneAmbiente.add(grupoArquitetura);
 
     const grupoSemaforos = new THREE.Group();
     sceneAmbiente.add(grupoSemaforos);
 
     const grupoArvores = new THREE.Group();
     sceneAmbiente.add(grupoArvores);
+
+    const grupoPostes = new THREE.Group();
+    sceneAmbiente.add(grupoPostes);
 
     const posVisual = {
       lat: Number(ancoraPos.lat),
@@ -647,70 +903,452 @@
       heading: estado.headingAtual || 0
     };
 
+    // Registro leve de instâncias arquitetônicas para oclusão cirúrgica em tempo real (<0.05ms, zero setFilter)
+    let registroArq = null;
+    let ultimaOclusaoArqMs = 0;
+    const matZero = new THREE.Matrix4().makeScale(0, 0, 0);
+
     function lngLatParaLocalMetros(lon, lat) {
       const m = window.maplibregl.MercatorCoordinate.fromLngLat([Number(lon), Number(lat)], 0);
       return {
         x: (m.x - originMerc.x) / meterScale,
-        z: -(m.y - originMerc.y) / meterScale
+        z: (m.y - originMerc.y) / meterScale
       };
     }
 
-    function limparGrupo(g) {
+    function limparGrupo(g, preservarCompartilhados) {
       while (g.children.length) {
         const ch = g.children[0];
         g.remove(ch);
         ch.traverse(obj => {
-          if (obj.geometry) obj.geometry.dispose();
+          if (obj.geometry && (!preservarCompartilhados || (obj.geometry !== geoCaixaUnit && obj.geometry !== geoTelhadoUnit && obj.geometry !== geoToldoUnit))) {
+            obj.geometry.dispose();
+          }
           if (obj.material) {
-            if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
-            else obj.material.dispose();
+            const arr = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of arr) {
+              if (preservarCompartilhados && materiaisCompartilhados.includes(m)) continue;
+              m.dispose();
+            }
           }
         });
       }
     }
 
+    // Constrói faixa 3D luminosa AZUL da rota + chevrons direcionais brancos sobre o asfalto (sempre visível à frente do carro!)
+    function atualizarRota3D(coords) {
+      limparGrupo(grupoRota3D, false);
+      if (!Array.isArray(coords) || coords.length < 2) return;
+
+      const pts = [];
+      for (const c of coords) {
+        if (!Array.isArray(c) || c.length < 2) continue;
+        const loc = lngLatParaLocalMetros(c[0], c[1]);
+        if (pts.length) {
+          const prev = pts[pts.length - 1];
+          if (Math.hypot(loc.x - prev.x, loc.z - prev.z) < 0.8) continue;
+        }
+        pts.push(loc);
+      }
+      if (pts.length < 2) return;
+
+      const criarFaixa = (meiaLargura, yAlt, corHex, opacidade) => {
+        const posArr = [];
+        const idxArr = [];
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          const prev = pts[Math.max(0, i - 1)];
+          const next = pts[Math.min(pts.length - 1, i + 1)];
+          let dx = next.x - prev.x;
+          let dz = next.z - prev.z;
+          const len = Math.hypot(dx, dz) || 1;
+          dx /= len;
+          dz /= len;
+          // Perpendicular no plano XZ
+          const nx = -dz;
+          const nz = dx;
+          posArr.push(
+            p.x + nx * meiaLargura, yAlt, p.z + nz * meiaLargura,
+            p.x - nx * meiaLargura, yAlt, p.z - nz * meiaLargura
+          );
+          if (i < pts.length - 1) {
+            const b = i * 2;
+            idxArr.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+        geo.setIndex(idxArr);
+        const mat = new THREE.MeshBasicMaterial({
+          color: corHex,
+          transparent: opacidade < 1,
+          opacity: opacidade,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.frustumCulled = false;
+        return mesh;
+      };
+
+      // Camada 1: borda azul-marinho profunda | Camada 2: corpo azul-royal elétrico | Camada 3: brilho ciano central
+      grupoRota3D.add(criarFaixa(2.75, 0.14, 0x0a2f8a, 0.95));
+      grupoRota3D.add(criarFaixa(1.95, 0.18, 0x1a6bff, 0.99));
+      grupoRota3D.add(criarFaixa(0.58, 0.22, 0x8be2ff, 0.94));
+
+      // Chevrons direcionais brancos suaves espaçados ao longo da rota (máx 45)
+      const chevrons = [];
+      let acum = 14;
+      for (let i = 0; i < pts.length - 1 && chevrons.length < 45; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const seg = Math.hypot(b.x - a.x, b.z - a.z);
+        if (seg < 1) continue;
+        const ang = Math.atan2(b.x - a.x, b.z - a.z);
+        let cur = acum;
+        while (cur <= seg && chevrons.length < 45) {
+          const f = cur / seg;
+          chevrons.push({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, ang });
+          cur += 26;
+        }
+        acum = cur - seg;
+      }
+      if (chevrons.length) {
+        const shp = new THREE.Shape();
+        shp.moveTo(0, 1.35);
+        shp.lineTo(1.05, -0.55);
+        shp.lineTo(0.58, -0.55);
+        shp.lineTo(0, 0.42);
+        shp.lineTo(-0.58, -0.55);
+        shp.lineTo(-1.05, -0.55);
+        shp.closePath();
+        const chevGeo = new THREE.ShapeGeometry(shp);
+        chevGeo.rotateX(Math.PI / 2); // plano XZ apontando para +Z
+        const chevMat = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.78,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        const instChev = new THREE.InstancedMesh(chevGeo, chevMat, chevrons.length);
+        const dummy = new THREE.Object3D();
+        for (let i = 0; i < chevrons.length; i++) {
+          dummy.position.set(chevrons[i].x, 0.26, chevrons[i].z);
+          dummy.rotation.set(0, chevrons[i].ang, 0);
+          dummy.scale.setScalar(1);
+          dummy.updateMatrix();
+          instChev.setMatrixAt(i, dummy.matrix);
+        }
+        instChev.instanceMatrix.needsUpdate = true;
+        instChev.frustumCulled = false;
+        grupoRota3D.add(instChev);
+      }
+      map.triggerRepaint();
+    }
+
+    // Constrói arquitetura 3D real por InstancedMesh (casas com telhado inclinado, prédios com janelas e cobertura, comércios com vitrine e toldo)
+    function atualizarEdificacoes3D(itens) {
+      limparGrupo(grupoArquitetura, true);
+      registroArq = null;
+      if (!Array.isArray(itens) || !itens.length) {
+        map.triggerRepaint();
+        return;
+      }
+
+      const casas = [];
+      const predios = [];
+      const comercios = [];
+      for (const it of itens) {
+        if (it.tipo === 'casa') casas.push(it);
+        else if (it.tipo === 'comercio') comercios.push(it);
+        else predios.push(it);
+      }
+
+      const dummy = new THREE.Object3D();
+      const cor = new THREE.Color();
+      const criarParInst = (geo, matS, matG, count) => {
+        const s = new THREE.InstancedMesh(geo, matS, count);
+        const g = new THREE.InstancedMesh(geo, matG, count);
+        s.frustumCulled = false;
+        g.frustumCulled = false;
+        grupoArquitetura.add(s, g);
+        return { s, g };
+      };
+
+      const registros = []; // [{ x, z, raio, oculto, camadas: [{ s, g, idx, mat }] }]
+
+      // 1) CASAS: paredes quentes coloridas com janelas/porta + telhado inclinado de duas águas (terracota/telha/ardósia)
+      if (casas.length) {
+        const parCorpo = criarParInst(geoCaixaUnit, matCasaSolido, matCasaGhost, casas.length);
+        const parTelhado = criarParInst(geoTelhadoUnit, matTelhadoSolido, matTelhadoGhost, casas.length);
+        const tonsParede = [0xfff2dc, 0xfde2c4, 0xdceefd, 0xddf4e4, 0xf9dfe4, 0xf7ebd0];
+        const tonsTelhado = [0xd1522b, 0xdd6b39, 0xa85532, 0x4b647d, 0xc24129];
+
+        for (let i = 0; i < casas.length; i++) {
+          const it = casas[i];
+          const loc = lngLatParaLocalMetros(it.lon, it.lat);
+          const altCorpo = Math.max(3.4, it.altura * 0.72);
+          const altTelh = Math.max(1.8, Math.min(3.5, it.profundidade * 0.25));
+          const rotY = it.rotRad;
+
+          dummy.position.set(loc.x, 0, loc.z);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(it.largura, altCorpo, it.profundidade);
+          dummy.updateMatrix();
+          const mCorpo = dummy.matrix.clone();
+          parCorpo.s.setMatrixAt(i, mCorpo);
+          parCorpo.g.setMatrixAt(i, matZero);
+
+          dummy.position.set(loc.x, altCorpo, loc.z);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(it.largura, altTelh, it.profundidade);
+          dummy.updateMatrix();
+          const mTelh = dummy.matrix.clone();
+          parTelhado.s.setMatrixAt(i, mTelh);
+          parTelhado.g.setMatrixAt(i, matZero);
+
+          cor.setHex(tonsParede[it.semente % tonsParede.length]);
+          parCorpo.s.setColorAt(i, cor);
+          parCorpo.g.setColorAt(i, cor);
+          cor.setHex(tonsTelhado[(it.semente >> 2) % tonsTelhado.length]);
+          parTelhado.s.setColorAt(i, cor);
+          parTelhado.g.setColorAt(i, cor);
+
+          registros.push({
+            x: loc.x,
+            z: loc.z,
+            raio: Math.max(it.largura, it.profundidade) * 0.55,
+            oculto: false,
+            camadas: [
+              { s: parCorpo.s, g: parCorpo.g, idx: i, mat: mCorpo },
+              { s: parTelhado.s, g: parTelhado.g, idx: i, mat: mTelh }
+            ]
+          });
+        }
+        for (const p of [parCorpo, parTelhado]) {
+          p.s.instanceMatrix.needsUpdate = true;
+          p.g.instanceMatrix.needsUpdate = true;
+          if (p.s.instanceColor) p.s.instanceColor.needsUpdate = true;
+          if (p.g.instanceColor) p.g.instanceColor.needsUpdate = true;
+        }
+      }
+
+      // 2) PRÉDIOS: torres com fachada envidraçada de andares + platibanda + cobertura/casa de máquinas
+      if (predios.length) {
+        const parTorre = criarParInst(geoCaixaUnit, matPredioSolido, matPredioGhost, predios.length);
+        const parLaje = criarParInst(geoCaixaUnit, matLajeSolido, matLajeGhost, predios.length);
+        const parCob = criarParInst(geoCaixaUnit, matCoberturaSolido, matCoberturaGhost, predios.length);
+        const tonsTorre = [0xffffff, 0xeef5fc, 0xf9efe2, 0xe4f0fc, 0xf4eee4, 0xe6eff9];
+
+        for (let i = 0; i < predios.length; i++) {
+          const it = predios[i];
+          const loc = lngLatParaLocalMetros(it.lon, it.lat);
+          const rotY = it.rotRad;
+
+          dummy.position.set(loc.x, 0, loc.z);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(it.largura, it.altura, it.profundidade);
+          dummy.updateMatrix();
+          const mTorre = dummy.matrix.clone();
+          parTorre.s.setMatrixAt(i, mTorre);
+          parTorre.g.setMatrixAt(i, matZero);
+
+          dummy.position.set(loc.x, it.altura, loc.z);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(it.largura * 1.03, 0.55, it.profundidade * 1.03);
+          dummy.updateMatrix();
+          const mLaje = dummy.matrix.clone();
+          parLaje.s.setMatrixAt(i, mLaje);
+          parLaje.g.setMatrixAt(i, matZero);
+
+          const altCob = it.altura >= 12 ? 2.4 : 1.3;
+          dummy.position.set(loc.x, it.altura + 0.55, loc.z);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(it.largura * 0.42, altCob, it.profundidade * 0.38);
+          dummy.updateMatrix();
+          const mCob = dummy.matrix.clone();
+          parCob.s.setMatrixAt(i, mCob);
+          parCob.g.setMatrixAt(i, matZero);
+
+          cor.setHex(tonsTorre[it.semente % tonsTorre.length]);
+          parTorre.s.setColorAt(i, cor);
+          parTorre.g.setColorAt(i, cor);
+
+          registros.push({
+            x: loc.x,
+            z: loc.z,
+            raio: Math.max(it.largura, it.profundidade) * 0.55,
+            oculto: false,
+            camadas: [
+              { s: parTorre.s, g: parTorre.g, idx: i, mat: mTorre },
+              { s: parLaje.s, g: parLaje.g, idx: i, mat: mLaje },
+              { s: parCob.s, g: parCob.g, idx: i, mat: mCob }
+            ]
+          });
+        }
+        for (const p of [parTorre, parLaje, parCob]) {
+          p.s.instanceMatrix.needsUpdate = true;
+          p.g.instanceMatrix.needsUpdate = true;
+          if (p.s.instanceColor) p.s.instanceColor.needsUpdate = true;
+          if (p.g.instanceColor) p.g.instanceColor.needsUpdate = true;
+        }
+      }
+
+      // 3) ESTABELECIMENTOS / COMÉRCIO: fachada com vitrine iluminada + toldo colorido inclinado + letreiro no topo
+      if (comercios.length) {
+        const parCom = criarParInst(geoCaixaUnit, matComercioSolido, matComercioGhost, comercios.length);
+        const parToldo = criarParInst(geoToldoUnit, matToldoSolido, matToldoGhost, comercios.length);
+        const parTesteira = criarParInst(geoCaixaUnit, matToldoSolido, matToldoGhost, comercios.length);
+        const tonsCom = [0xfef9f2, 0xf2f7fd, 0xfcf5ed, 0xf1faf5];
+        const tonsToldo = [0xe04f3e, 0x2563eb, 0x16a34a, 0xea580c, 0x0d9488, 0xbe185d];
+
+        for (let i = 0; i < comercios.length; i++) {
+          const it = comercios[i];
+          const loc = lngLatParaLocalMetros(it.lon, it.lat);
+          const rotY = it.rotRad;
+          const sinR = Math.sin(rotY);
+          const cosR = Math.cos(rotY);
+
+          dummy.position.set(loc.x, 0, loc.z);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(it.largura, it.altura, it.profundidade);
+          dummy.updateMatrix();
+          const mCom = dummy.matrix.clone();
+          parCom.s.setMatrixAt(i, mCom);
+          parCom.g.setMatrixAt(i, matZero);
+
+          // Toldo colorido saliente na frente da loja (sem cisalhamento)
+          const offZ = it.profundidade * 0.5 + 0.62;
+          dummy.position.set(loc.x + sinR * offZ, Math.min(3.4, it.altura * 0.56), loc.z + cosR * offZ);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(it.largura * 0.96, 1.0, 1.0);
+          dummy.updateMatrix();
+          const mToldo = dummy.matrix.clone();
+          parToldo.s.setMatrixAt(i, mToldo);
+          parToldo.g.setMatrixAt(i, matZero);
+
+          // Faixa/testeira colorida reconhecível no topo da fachada
+          dummy.position.set(loc.x, it.altura, loc.z);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(it.largura * 1.03, 0.72, it.profundidade * 1.03);
+          dummy.updateMatrix();
+          const mTest = dummy.matrix.clone();
+          parTesteira.s.setMatrixAt(i, mTest);
+          parTesteira.g.setMatrixAt(i, matZero);
+
+          cor.setHex(tonsCom[it.semente % tonsCom.length]);
+          parCom.s.setColorAt(i, cor);
+          parCom.g.setColorAt(i, cor);
+          cor.setHex(tonsToldo[(it.semente >> 1) % tonsToldo.length]);
+          parToldo.s.setColorAt(i, cor);
+          parToldo.g.setColorAt(i, cor);
+          parTesteira.s.setColorAt(i, cor);
+          parTesteira.g.setColorAt(i, cor);
+
+          registros.push({
+            x: loc.x,
+            z: loc.z,
+            raio: Math.max(it.largura, it.profundidade) * 0.55,
+            oculto: false,
+            camadas: [
+              { s: parCom.s, g: parCom.g, idx: i, mat: mCom },
+              { s: parToldo.s, g: parToldo.g, idx: i, mat: mToldo },
+              { s: parTesteira.s, g: parTesteira.g, idx: i, mat: mTest }
+            ]
+          });
+        }
+        for (const p of [parCom, parToldo, parTesteira]) {
+          p.s.instanceMatrix.needsUpdate = true;
+          p.g.instanceMatrix.needsUpdate = true;
+          if (p.s.instanceColor) p.s.instanceColor.needsUpdate = true;
+          if (p.g.instanceColor) p.g.instanceColor.needsUpdate = true;
+        }
+      }
+
+      registroArq = registros;
+      ultimaOclusaoArqMs = 0;
+      map.triggerRepaint();
+    }
+
+    // Oclusão cirúrgica em tempo real (<0.05ms): deixa transparente APENAS o prédio que estiver entre a lente da câmera e o carro
+    function atualizarOclusaoArquitetura3D(carLoc) {
+      if (!registroArq || !registroArq.length || !G.estaNoConeCameraCarro) return;
+      const agora = performance.now();
+      if (agora - ultimaOclusaoArqMs < 110) return;
+      ultimaOclusaoArqMs = agora;
+
+      let camLoc = null;
+      try {
+        if (typeof map.getFreeCameraOptions === 'function') {
+          const opt = map.getFreeCameraOptions();
+          const ll = opt && opt.position && opt.position.toLngLat && opt.position.toLngLat();
+          if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lng)) {
+            camLoc = lngLatParaLocalMetros(ll.lng, ll.lat);
+          }
+        }
+      } catch (e) {}
+      if (!camLoc) return;
+
+      const sujos = new Set();
+      for (const reg of registroArq) {
+        const bloquear = G.estaNoConeCameraCarro(reg, carLoc, camLoc, reg.raio);
+        if (bloquear !== reg.oculto) {
+          reg.oculto = bloquear;
+          for (const cam of reg.camadas) {
+            cam.s.setMatrixAt(cam.idx, bloquear ? matZero : cam.mat);
+            cam.g.setMatrixAt(cam.idx, bloquear ? cam.mat : matZero);
+            sujos.add(cam.s);
+            sujos.add(cam.g);
+          }
+        }
+      }
+      for (const mesh of sujos) {
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+
     function atualizarSemaforos3D(pontos) {
-      limparGrupo(grupoSemaforos);
+      limparGrupo(grupoSemaforos, false);
       if (!Array.isArray(pontos) || !pontos.length) return;
-      for (const p of pontos.slice(0, 40)) {
+      for (const p of pontos.slice(0, 36)) {
         const sem = construirSemaforo3D(THREE);
         const loc = lngLatParaLocalMetros(p.lon, p.lat);
         sem.position.set(loc.x, 0, loc.z);
-        sem.scale.setScalar(1.35);
+        sem.scale.setScalar(1.3);
         grupoSemaforos.add(sem);
       }
       map.triggerRepaint();
     }
 
-    // Árvores 3D em InstancedMesh (2 draw calls no total) SOMENTE onde há árvore/parque real do OSM
+    // Árvores 3D em InstancedMesh (3 draw calls no total) com copas verdes vibrantes em parques/árvores reais do OSM
     function atualizarArvores3D(pontos) {
-      limparGrupo(grupoArvores);
+      limparGrupo(grupoArvores, false);
       if (!Array.isArray(pontos) || !pontos.length) return;
       const count = Math.min(pontos.length, 80);
 
-      const troncoGeo = new THREE.CylinderGeometry(0.22, 0.36, 2.4, 7);
-      troncoGeo.translate(0, 1.2, 0);
-      const troncoMat = new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.92, metalness: 0.02 });
+      const troncoGeo = new THREE.CylinderGeometry(0.22, 0.34, 2.5, 6);
+      troncoGeo.translate(0, 1.25, 0);
+      const troncoMat = new THREE.MeshLambertMaterial({ color: 0x7a5738 });
       const instTroncos = new THREE.InstancedMesh(troncoGeo, troncoMat, count);
 
-      const copaGeo = new THREE.IcosahedronGeometry(1.85, 1);
+      const copaGeo = new THREE.IcosahedronGeometry(1.9, 1);
       copaGeo.scale(1.0, 1.15, 1.0);
-      copaGeo.translate(0, 3.85, 0);
-      const copaMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.02 });
+      copaGeo.translate(0, 4.0, 0);
+      const copaMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
       const instCopas = new THREE.InstancedMesh(copaGeo, copaMat, count);
 
-      const copaTopoGeo = new THREE.IcosahedronGeometry(1.25, 1);
-      copaTopoGeo.translate(0.25, 5.15, -0.15);
+      const copaTopoGeo = new THREE.IcosahedronGeometry(1.28, 1);
+      copaTopoGeo.translate(0.22, 5.25, -0.14);
       const instCopasTopo = new THREE.InstancedMesh(copaTopoGeo, copaMat, count);
 
-      const tons = [0x47a851, 0x56ba5e, 0x3b9647, 0x68c76c, 0x4ca14e];
+      const tons = [0x3eb452, 0x4ec45d, 0x35a147, 0x5fd168, 0x45b04f];
       const dummy = new THREE.Object3D();
       const cor = new THREE.Color();
 
       for (let i = 0; i < count; i++) {
         const pt = pontos[i];
         const loc = lngLatParaLocalMetros(pt.lon, pt.lat);
-        const s = (pt.escala || 1) * 1.15;
+        const s = (pt.escala || 1) * 1.18;
         dummy.position.set(loc.x, 0, loc.z);
         dummy.rotation.set(0, (i * 1.7) % (Math.PI * 2), 0);
         dummy.scale.setScalar(s);
@@ -721,7 +1359,7 @@
 
         cor.setHex(tons[i % tons.length]);
         instCopas.setColorAt(i, cor);
-        cor.offsetHSL(0.01, 0.04, 0.05);
+        cor.offsetHSL(0.01, 0.05, 0.07);
         instCopasTopo.setColorAt(i, cor);
       }
       instTroncos.instanceMatrix.needsUpdate = true;
@@ -737,9 +1375,46 @@
       map.triggerRepaint();
     }
 
+    // Postes de iluminação 3D leves em InstancedMesh (2 draw calls no total) ao longo da calçada da rota
+    function atualizarPostes3D(pontos) {
+      limparGrupo(grupoPostes, false);
+      if (!Array.isArray(pontos) || !pontos.length) return;
+      const count = Math.min(pontos.length, 36);
+
+      const hasteGeo = new THREE.CylinderGeometry(0.09, 0.13, 6.2, 6);
+      hasteGeo.translate(0, 3.1, 0);
+      const matHaste = new THREE.MeshLambertMaterial({ color: 0x64748b });
+      const instHastes = new THREE.InstancedMesh(hasteGeo, matHaste, count);
+
+      const lampGeo = new THREE.BoxGeometry(0.52, 0.18, 1.15);
+      lampGeo.translate(0, 6.18, 0.52);
+      const matLamp = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
+      const instLamps = new THREE.InstancedMesh(lampGeo, matLamp, count);
+
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < count; i++) {
+        const p = pontos[i];
+        const loc = lngLatParaLocalMetros(p.lon, p.lat);
+        dummy.position.set(loc.x, 0, loc.z);
+        dummy.rotation.set(0, Math.PI - ((p.bearing || 0) * Math.PI) / 180, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        instHastes.setMatrixAt(i, dummy.matrix);
+        instLamps.setMatrixAt(i, dummy.matrix);
+      }
+      instHastes.instanceMatrix.needsUpdate = true;
+      instLamps.instanceMatrix.needsUpdate = true;
+      instHastes.frustumCulled = false;
+      instLamps.frustumCulled = false;
+      grupoPostes.add(instHastes, instLamps);
+      map.triggerRepaint();
+    }
+
+    // Escala Y negativa padrão MapLibre+Three.js: corrige o sistema mão-esquerda do Mercator (+Y=Sul) para que
+    // TODAS as faces externas de casas, telhados, prédios, lojas e do carro 3D sejam renderizadas corretamente!
     const baseTransform = new THREE.Matrix4()
       .makeTranslation(originMerc.x, originMerc.y, originMerc.z)
-      .scale(new THREE.Vector3(meterScale, meterScale, meterScale))
+      .scale(new THREE.Vector3(meterScale, -meterScale, meterScale))
       .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
     const tmpMat = new THREE.Matrix4();
 
@@ -763,8 +1438,6 @@
       render(gl, matrix) {
         if (disposed || !renderer) return;
 
-        // No modo direção seguindo a câmera, trava o carro 3D no EXATO centro/rumo nativo do frame do MapLibre
-        // (uníssono perfeito em 60fps sem dois loops competindo e sem travar GPU de celular!)
         let carLat = posVisual.lat;
         let carLon = posVisual.lon;
         let carHead = posVisual.heading;
@@ -811,10 +1484,12 @@
         }
 
         const locCarro = lngLatParaLocalMetros(carLon, carLat);
-        carroGrupo.position.set(locCarro.x, 0.16, locCarro.z);
-        carroGrupo.rotation.y = (carHead * Math.PI) / 180;
+        carroGrupo.position.set(locCarro.x, 0.18, locCarro.z);
+        carroGrupo.rotation.y = Math.PI - (carHead * Math.PI) / 180;
 
-        // Escala grande e imponente do carro dourado conforme zoom (sempre protagonista sobre a rota)
+        // Oclusão cirúrgica em tempo real (transparência SÓ no prédio entre câmera e carro)
+        atualizarOclusaoArquitetura3D(locCarro);
+
         const zoom = map.getZoom ? map.getZoom() : 18.8;
         const escalaCarro = Math.max(2.9, Math.min(6.4, Math.pow(2, 18.85 - zoom) * 3.15));
         carroGrupo.scale.setScalar(escalaCarro);
@@ -822,9 +1497,11 @@
         tmpMat.fromArray(matrix).multiply(baseTransform);
         camera.projectionMatrix.copy(tmpMat);
         renderer.resetState();
-        // 1) Semáforos e árvores 3D respeitam profundidade real dos prédios do MapLibre
+        // 1) Rota azul luminosa 3D + chevrons no asfalto (sempre visível à frente do carro)
+        renderer.render(sceneRota, camera);
+        // 2) Arquitetura 3D (casas com telhado, prédios com janelas, comércios com toldo, árvores, postes e semáforos)
         renderer.render(sceneAmbiente, camera);
-        // 2) Carro 3D limpa apenas o depth buffer para manter autoprofundidade perfeita sem sumir atrás de arranha-céus
+        // 3) Carro 3D dourado sempre nítido em primeiro plano sobre a rota azul
         renderer.clearDepth();
         renderer.render(sceneCarro, camera);
 
@@ -834,8 +1511,16 @@
       },
       onRemove() {
         disposed = true;
-        limparGrupo(grupoSemaforos);
-        limparGrupo(grupoArvores);
+        limparGrupo(grupoRota3D, false);
+        limparGrupo(grupoArquitetura, true);
+        limparGrupo(grupoSemaforos, false);
+        limparGrupo(grupoArvores, false);
+        limparGrupo(grupoPostes, false);
+        geoCaixaUnit.dispose();
+        geoTelhadoUnit.dispose();
+        geoToldoUnit.dispose();
+        materiaisCompartilhados.forEach(m => m.dispose());
+        Object.values(texturasArq).forEach(t => t.dispose());
         carroGrupo.traverse(obj => {
           if (obj.geometry) obj.geometry.dispose();
           if (obj.material) {
@@ -869,8 +1554,11 @@
         }
         map.triggerRepaint();
       },
+      setRota: atualizarRota3D,
+      setEdificacoes: atualizarEdificacoes3D,
       setSemaforos: atualizarSemaforos3D,
-      setArvores: atualizarArvores3D
+      setArvores: atualizarArvores3D,
+      setPostes: atualizarPostes3D
     };
   }
 
@@ -886,7 +1574,11 @@
     estado.ultimaOclusaoPos = null;
     estado.ultimaOclusaoMs = 0;
     estado.prediosLocalPos = null;
+    estado.prediosLocalTentativaMs = 0;
     estado.prediosLocalSeq++;
+    estado.fonteVetorialGL = null;
+    estado.edificacoes3D = [];
+    estado.filtroDistanciaPrediosPos = null;
     try { if (estado.mapGL) { estado.mapGL.remove(); estado.mapGL = null; } } catch (e) { estado.mapGL = null; }
     try {
       if (estado.mapLeaf) {
@@ -909,30 +1601,30 @@
     }
   }
 
-  /* ===== Estilização 3D imersiva do MapLibre: cores vivas de cidade real, prédios cheios nos dois lados e ruas com faixas ===== */
+  /* ===== Estilização 3D imersiva do MapLibre: céu azul amplo, zero neblina lavada, cores vivas e ruas com faixas ===== */
   function aprimorarEstilo3D(map) {
     try {
-      // 1) Iluminação direcional diurna forte para dar sombra arquitetônica nítida nas paredes e telhados 3D
+      // 1) Iluminação diurna equilibrada para o horizonte distante (nunca gera faces pretas)
       if (typeof map.setLight === 'function') {
         map.setLight({
           anchor: 'viewport',
           color: '#ffffff',
-          intensity: 0.78,
-          position: [1.5, 200, 32]
+          intensity: 0.48,
+          position: [1.35, 195, 42]
         });
       }
     } catch (e) {}
 
     try {
-      // 2) Céu azul vivo com horizonte limpo igual às referências de navegação 3D
+      // 2) Céu azul amplo e limpo sem neblina lavada sobre o chão (padrão das referências)
       if (typeof map.setSky === 'function') {
         map.setSky({
-          'sky-color': '#5fa4fa',
-          'sky-horizon-blend': 0.48,
-          'horizon-color': '#dbeafe',
-          'horizon-fog-blend': 0.42,
-          'fog-color': '#dce7f5',
-          'fog-ground-blend': 0.22
+          'sky-color': '#388cf6',
+          'sky-horizon-blend': 0.34,
+          'horizon-color': '#d4eaff',
+          'horizon-fog-blend': 0.14,
+          'fog-color': '#dceeff',
+          'fog-ground-blend': 0.02
         });
       }
     } catch (e) {}
@@ -942,75 +1634,78 @@
       if (!style || !style.sources) return;
       const layers = style.layers || [];
       const fonteVetorial = Object.keys(style.sources).find(k => style.sources[k].type === 'vector');
+      estado.fonteVetorialGL = fonteVetorial || null;
       const camadaRotulo = layers.find(l => l.type === 'symbol' && l.layout && l.layout['text-field']);
       const alturaPrediosExpressao = [
         'max', 4.5,
         [
           'case',
-          ['all', ['has', 'render_height'], ['>', ['to-number', ['coalesce', ['get', 'render_height'], 0]], 0]],
-          ['to-number', ['coalesce', ['get', 'render_height'], 7.2]],
-          ['all', ['has', 'height'], ['>', ['to-number', ['coalesce', ['get', 'height'], 0]], 0]],
-          ['to-number', ['coalesce', ['get', 'height'], 7.2]],
-          ['all', ['has', 'building:levels'], ['>', ['to-number', ['coalesce', ['get', 'building:levels'], 0]], 0]],
-          ['*', ['to-number', ['coalesce', ['get', 'building:levels'], 2]], 3.3],
+          ['>', ['to-number', ['get', 'render_height'], 0], 0],
+          ['to-number', ['get', 'render_height'], 7.2],
+          ['>', ['to-number', ['get', 'height'], 0], 0],
+          ['to-number', ['get', 'height'], 7.2],
+          ['>', ['to-number', ['get', 'building:levels'], 0], 0],
+          ['*', ['to-number', ['get', 'building:levels'], 2], 3.2],
           7.2
         ]
       ];
       const corPrediosExpressao = [
         'interpolate', ['linear'],
         alturaPrediosExpressao,
-        4.5, '#f5f8fc',
-        12, '#e4edf7',
-        26, '#cfddef',
-        55, '#b6cae2',
-        100, '#9cb6d6'
+        4.5, '#f2ede4',
+        12, '#e6eef7',
+        26, '#d3e1f2',
+        55, '#bdd2ea',
+        100, '#a8c2e2'
       ];
-      const basePrediosExpressao = [
-        'case',
-        ['has', 'render_min_height'], ['to-number', ['coalesce', ['get', 'render_min_height'], 0]],
-        0
-      ];
+      const basePrediosExpressao = ['to-number', ['get', 'render_min_height'], 0];
       estado.corPrediosExpr = corPrediosExpressao;
       estado.alturaPrediosBaseExpr = alturaPrediosExpressao;
 
-      // 3) Paleta viva de cidade diurna (padrão das referências): chão urbano azul-acinzentado contrastado, parques verde-menta vivos e água azul
+      // 3) Paleta viva de cidade diurna (quarteirões quentes, parques verde-esmeralda vivos, água azul e rótulos nítidos)
       for (const l of layers) {
         if (l.type === 'background') {
-          try { map.setPaintProperty(l.id, 'background-color', '#d7e3f0'); } catch (e) {}
+          try { map.setPaintProperty(l.id, 'background-color', '#edf1e7'); } catch (e) {}
         } else if (l.type === 'fill' && /park/i.test(l.id)) {
           try {
-            map.setPaintProperty(l.id, 'fill-color', '#86e29c');
-            map.setPaintProperty(l.id, 'fill-opacity', 0.96);
-            map.setPaintProperty(l.id, 'fill-outline-color', '#5ec878');
+            map.setPaintProperty(l.id, 'fill-color', '#63dd7e');
+            map.setPaintProperty(l.id, 'fill-opacity', 0.98);
+            map.setPaintProperty(l.id, 'fill-outline-color', '#3ec05c');
           } catch (e) {}
         } else if (l.type === 'fill' && /wood|forest/i.test(l.id)) {
           try {
-            map.setPaintProperty(l.id, 'fill-color', '#6bd484');
-            map.setPaintProperty(l.id, 'fill-opacity', 0.96);
+            map.setPaintProperty(l.id, 'fill-color', '#47c462');
+            map.setPaintProperty(l.id, 'fill-opacity', 0.98);
           } catch (e) {}
         } else if (l.type === 'fill' && /grass|green|pitch|cemetery|meadow/i.test(l.id)) {
           try {
-            map.setPaintProperty(l.id, 'fill-color', '#9ee9ae');
-            map.setPaintProperty(l.id, 'fill-opacity', 0.94);
+            map.setPaintProperty(l.id, 'fill-color', '#8aeb99');
+            map.setPaintProperty(l.id, 'fill-opacity', 0.96);
           } catch (e) {}
         } else if (l.type === 'fill' && /^water$/i.test(l.id)) {
-          try { map.setPaintProperty(l.id, 'fill-color', '#62b8fb'); } catch (e) {}
+          try { map.setPaintProperty(l.id, 'fill-color', '#42b3ff'); } catch (e) {}
         } else if (l.type === 'line' && /waterway/i.test(l.id)) {
-          try { map.setPaintProperty(l.id, 'line-color', '#62b8fb'); } catch (e) {}
+          try { map.setPaintProperty(l.id, 'line-color', '#42b3ff'); } catch (e) {}
         } else if (l.type === 'fill' && /landuse_hospital|landuse_school|landuse-hospital|landuse-school/i.test(l.id)) {
-          try { map.setPaintProperty(l.id, 'fill-color', '#c9d9eb'); } catch (e) {}
+          try { map.setPaintProperty(l.id, 'fill-color', '#dde8f6'); } catch (e) {}
         } else if (l.type === 'fill' && /^building(-top)?$/i.test(l.id)) {
           try {
-            map.setLayerZoomRange(l.id, 12, 13.5);
-            map.setPaintProperty(l.id, 'fill-color', '#c2d2e4');
-            map.setPaintProperty(l.id, 'fill-outline-color', '#9cb2ca');
+            map.setLayerZoomRange(l.id, 13.5, 14.8);
+            map.setPaintProperty(l.id, 'fill-color', '#d6e1ee');
+            map.setPaintProperty(l.id, 'fill-outline-color', '#b5c6db');
           } catch (e) {}
         } else if (l.type === 'symbol' && /^poi/i.test(l.id) && !/park|transit|rail|metro|station/i.test(l.id)) {
           try { map.setLayoutProperty(l.id, 'visibility', 'none'); } catch (e) {}
+        } else if (l.type === 'symbol' && /road|street|highway|motorway|label/i.test(l.id)) {
+          try {
+            map.setPaintProperty(l.id, 'text-color', '#1e293b');
+            map.setPaintProperty(l.id, 'text-halo-color', '#ffffff');
+            map.setPaintProperty(l.id, 'text-halo-width', 2.2);
+          } catch (e) {}
         }
       }
 
-      // 3b) Quarteirões urbanos em zoom alto (evita chão branco lavado em bairros/avenidas no zoom 15..20)
+      // 3b) Quarteirões urbanos distintos (residenciais verde-creme suaves, comerciais azul-claro)
       if (fonteVetorial && !map.getLayer('radar-quarteiroes-urbanos')) {
         const camadaPark = layers.find(l => l.id === 'park');
         try {
@@ -1024,57 +1719,33 @@
             paint: {
               'fill-color': [
                 'match', ['get', 'class'],
-                'commercial', '#c4d4e6',
-                'retail', '#c4d4e6',
-                'industrial', '#c2d0e1',
-                '#cbd9e9'
+                'commercial', '#dde9f7',
+                'retail', '#dde9f7',
+                'industrial', '#dfe5ec',
+                '#e0edd5'
               ],
-              'fill-opacity': 0.86
+              'fill-opacity': 0.9
             }
           }, camadaPark ? camadaPark.id : undefined);
         } catch (e) {}
       }
 
-      // 4) Prédios e casas 3D cheios nos dois lados da rota e perto do carro (sólidos 0.95) + camada gêmea de transparência SÓ pro prédio que tampar a câmera
+      // 4) Skyline distante leve (MapLibre fill-extrusion acima de 195m do carro); perto do carro entram as casas com telhado, prédios com janelas e comércios 3D do Three.js!
       const extrusoes = layers.filter(l => l.type === 'fill-extrusion');
       estado.camadasPrediosGL = [];
-      const filtroNunca = ['==', ['get', '__radar_none__'], 1];
-
-      const registrarParPredios = (mainId, sourceId, sourceLayer, baseFilter, beforeId) => {
-        const ghostId = `${mainId}-occluder`;
-        if (!map.getLayer(ghostId)) {
-          const def = {
-            id: ghostId,
-            source: sourceId,
-            type: 'fill-extrusion',
-            minzoom: 13,
-            filter: filtroNunca,
-            paint: {
-              'fill-extrusion-color': corPrediosExpressao,
-              'fill-extrusion-height': alturaPrediosExpressao,
-              'fill-extrusion-base': basePrediosExpressao,
-              'fill-extrusion-opacity': 0.14,
-              'fill-extrusion-vertical-gradient': true
-            }
-          };
-          if (sourceLayer) def['source-layer'] = sourceLayer;
-          map.addLayer(def, beforeId);
-        }
-        estado.camadasPrediosGL.push({ mainId, ghostId, baseFilter });
-      };
 
       if (extrusoes.length) {
         for (const ext of extrusoes) {
           try {
             const baseFilter = ['!', ['has', 'hide_3d']];
-            map.setLayerZoomRange(ext.id, 13, 24);
+            map.setLayerZoomRange(ext.id, 14.8, 24);
             map.setFilter(ext.id, baseFilter);
             map.setPaintProperty(ext.id, 'fill-extrusion-color', corPrediosExpressao);
             map.setPaintProperty(ext.id, 'fill-extrusion-height', alturaPrediosExpressao);
             map.setPaintProperty(ext.id, 'fill-extrusion-base', basePrediosExpressao);
-            map.setPaintProperty(ext.id, 'fill-extrusion-opacity', 0.95);
+            map.setPaintProperty(ext.id, 'fill-extrusion-opacity', 0.88);
             map.setPaintProperty(ext.id, 'fill-extrusion-vertical-gradient', true);
-            registrarParPredios(ext.id, ext.source, ext['source-layer'], baseFilter, camadaRotulo ? camadaRotulo.id : undefined);
+            estado.camadasPrediosGL.push({ mainId: ext.id, baseFilter });
           } catch (e) {}
         }
       } else if (fonteVetorial) {
@@ -1085,48 +1756,21 @@
             source: fonteVetorial,
             'source-layer': 'building',
             type: 'fill-extrusion',
-            minzoom: 13,
+            minzoom: 14.8,
             filter: baseFilter,
             paint: {
               'fill-extrusion-color': corPrediosExpressao,
               'fill-extrusion-height': alturaPrediosExpressao,
               'fill-extrusion-base': basePrediosExpressao,
-              'fill-extrusion-opacity': 0.95,
+              'fill-extrusion-opacity': 0.88,
               'fill-extrusion-vertical-gradient': true
             }
           }, camadaRotulo ? camadaRotulo.id : undefined);
-          registrarParPredios('radar-3d-buildings', fonteVetorial, 'building', baseFilter, camadaRotulo ? camadaRotulo.id : undefined);
+          estado.camadasPrediosGL.push({ mainId: 'radar-3d-buildings', baseFilter });
         } catch (e) {}
       }
 
-      // 4b) Camada suplementar prioritária para prédios reais do OSM quando os tiles vetoriais tiverem cobertura parcial ao redor do carro
-      try {
-        if (!map.getSource('radar-osm-buildings-src')) {
-          map.addSource('radar-osm-buildings-src', {
-            type: 'geojson',
-            data: { type: 'FeatureCollection', features: [] }
-          });
-          const baseLocal = ['==', ['geometry-type'], 'Polygon'];
-          const alturaLocal = ['*', alturaPrediosExpressao, 0.985];
-          map.addLayer({
-            id: 'radar-osm-buildings-local',
-            source: 'radar-osm-buildings-src',
-            type: 'fill-extrusion',
-            minzoom: 13,
-            filter: baseLocal,
-            paint: {
-              'fill-extrusion-color': corPrediosExpressao,
-              'fill-extrusion-height': alturaLocal,
-              'fill-extrusion-base': basePrediosExpressao,
-              'fill-extrusion-opacity': 0.95,
-              'fill-extrusion-vertical-gradient': true
-            }
-          }, camadaRotulo ? camadaRotulo.id : undefined);
-          registrarParPredios('radar-osm-buildings-local', 'radar-osm-buildings-src', null, baseLocal, camadaRotulo ? camadaRotulo.id : undefined);
-        }
-      } catch (e) {}
-
-      // 5) Ruas com asfalto contrastado, bordas brancas nítidas e faixas tracejadas reais (padrão das referências)
+      // 5) Ruas com asfalto contrastado, guias brancas nítidas e faixas tracejadas brancas (padrão das referências)
       try {
         if (fonteVetorial) {
           const camadaTransporte = layers.find(l => l['source-layer'] === 'transportation');
@@ -1161,14 +1805,14 @@
               paint: {
                 'line-color': [
                   'match', ['get', 'class'],
-                  'motorway', '#586c86',
-                  'trunk', '#60748f',
-                  'primary', '#6a7e99',
-                  'secondary', '#778ba5',
-                  '#8397b0'
+                  'motorway', '#475b75',
+                  'trunk', '#516682',
+                  'primary', '#5c728f',
+                  'secondary', '#6b819e',
+                  '#788ea9'
                 ],
                 'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 14.0, 4.5, 16.5, 14.5, 18.5, 33],
-                'line-opacity': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.4, 0.98]
+                'line-opacity': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.4, 0.99]
               }
             }, camadaAntesPredios || undefined);
 
@@ -1181,9 +1825,9 @@
               filter: filtroLocais,
               layout: { 'line-join': 'round', 'line-cap': 'round' },
               paint: {
-                'line-color': '#8ca0b8',
+                'line-color': '#859ab3',
                 'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 14.2, 3.8, 16.8, 11.5, 18.5, 23],
-                'line-opacity': ['interpolate', ['linear'], ['zoom'], 13.8, 0, 14.8, 0.95]
+                'line-opacity': ['interpolate', ['linear'], ['zoom'], 13.8, 0, 14.8, 0.96]
               }
             }, camadaAntesPredios || undefined);
 
@@ -1197,9 +1841,25 @@
               layout: { 'line-join': 'round', 'line-cap': 'butt' },
               paint: {
                 'line-color': '#ffffff',
-                'line-width': ['interpolate', ['linear'], ['zoom'], 14.5, 1.0, 17, 2.1, 18.5, 3.2],
+                'line-width': ['interpolate', ['linear'], ['zoom'], 14.5, 1.1, 17, 2.2, 18.5, 3.4],
                 'line-dasharray': [2.2, 2.6],
-                'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.2, 0, 15.0, 0.95]
+                'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.2, 0, 15.0, 0.96]
+              }
+            }, camadaAntesPredios || undefined);
+
+            map.addLayer({
+              id: 'radar-vias-faixas-locais',
+              type: 'line',
+              source: fonteVetorial,
+              'source-layer': 'transportation',
+              minzoom: 16.2,
+              filter: ['==', 'class', 'minor'],
+              layout: { 'line-join': 'round', 'line-cap': 'butt' },
+              paint: {
+                'line-color': '#f1f5f9',
+                'line-width': ['interpolate', ['linear'], ['zoom'], 16.2, 1.0, 18.5, 2.2],
+                'line-dasharray': [2.0, 3.0],
+                'line-opacity': ['interpolate', ['linear'], ['zoom'], 16.2, 0, 17.0, 0.78]
               }
             }, camadaAntesPredios || undefined);
           }
@@ -1214,19 +1874,18 @@
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [] }
     });
-    // Desenha a rota azul destacada SOBRE o asfalto/faixas e ABAIXO dos prédios 3D e do carro 3D
+    // Desenha a rota AZUL acima do asfalto e das extrusões distantes (e logo abaixo da cena Three.js/rótulos) para NUNCA sumir em curvas ou avenidas
     const layers = (map.getStyle && map.getStyle() && map.getStyle().layers) || [];
-    const primeiraExtrusao = layers.find(l => l.type === 'fill-extrusion');
-    const camadaAntes = (primeiraExtrusao && primeiraExtrusao.id)
-      || (map.getLayer('radar-3d-three-scene') ? 'radar-3d-three-scene' : undefined);
+    const camadaRotulo = layers.find(l => l.type === 'symbol' && l.layout && l.layout['text-field']);
+    const camadaAntes = (map.getLayer('radar-3d-three-scene') ? 'radar-3d-three-scene' : (camadaRotulo && camadaRotulo.id));
     map.addLayer({
       id: 'radar-rota-contorno',
       type: 'line',
       source: 'radar-rota',
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        'line-color': '#0b328a',
-        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 10, 16, 18, 18.5, 29],
+        'line-color': '#082f8a',
+        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 11, 16, 19, 18.5, 31],
         'line-opacity': 0.96
       }
     }, camadaAntes);
@@ -1236,8 +1895,8 @@
       source: 'radar-rota',
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        'line-color': '#1d63ff',
-        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 7, 16, 13, 18.5, 22],
+        'line-color': '#1a6bff',
+        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 7.5, 16, 14, 18.5, 23],
         'line-opacity': 0.99
       }
     }, camadaAntes);
@@ -1247,156 +1906,99 @@
       source: 'radar-rota',
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        'line-color': '#7dd3fc',
-        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 2.5, 16, 4.5, 18.5, 7.5],
-        'line-opacity': 0.92
+        'line-color': '#80dbff',
+        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 2.8, 16, 4.8, 18.5, 8],
+        'line-opacity': 0.94
       }
     }, camadaAntes);
   }
 
-  // Transparência cirúrgica SOMENTE no prédio que ficar literalmente entre a câmera e o carro tampando a visão.
-  // Todos os prédios/casas dos dois lados da rota e à frente ficam 100% sólidos em altura total, e sem lag de setPaintProperty!
-  function atualizarOclusaoPredioCamera(pos, bearing, forcar) {
-    if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.camadasPrediosGL.length) return;
-    if (!pos || !G.criarRaioOclusaoCamera) return;
-    const agora = Date.now();
-    if (!forcar && agora - estado.ultimaOclusaoMs < 800) return;
-    estado.ultimaOclusaoMs = agora;
+  // Separação limpa entre a cidade 3D arquitetônica detalhada ao redor do carro (raio ~195m no Three.js)
+  // e o skyline distante no MapLibre (>195m): zero sobreposição de blocos cinza perto do carro e zero paredes pretas na lente!
+  function atualizarFiltroSkylineDistante(pos, forcar) {
+    if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.camadasPrediosGL.length || !pos) return;
+    if (estado.edificacoes3D.length < 6) return;
+    if (!forcar && estado.filtroDistanciaPrediosPos && G.haversineMetros(estado.filtroDistanciaPrediosPos, pos) < 65) return;
 
     const map = estado.mapGL;
-    const canvas = map.getCanvas && map.getCanvas();
-    if (!canvas || !canvas.clientHeight) return;
-
-    // Sondagem leve ao longo do eixo central da lente da câmera até o carro (e logo acima dele se um prédio estiver colado na lente)
-    let bloqueando = false;
-    try {
-      const ptCarro = map.project([Number(pos.lon), Number(pos.lat)]);
-      const h = canvas.clientHeight;
-      const w = canvas.clientWidth;
-      if (ptCarro && Number.isFinite(ptCarro.x) && Number.isFinite(ptCarro.y) && ptCarro.x >= 0 && ptCarro.x <= w) {
-        const yAcima = Math.max(24, ptCarro.y - 36);
-        const yCarro = Math.min(h - 24, Math.max(24, ptCarro.y));
-        const yMeio = Math.min(h - 20, yCarro + (h - yCarro) * 0.45);
-        const yBase = Math.max(yMeio, h - 26);
-        const camadasConsulta = [];
-        for (const par of estado.camadasPrediosGL) {
-          if (map.getLayer(par.mainId)) camadasConsulta.push(par.mainId);
-          if (map.getLayer(par.ghostId)) camadasConsulta.push(par.ghostId);
-        }
-        if (camadasConsulta.length) {
-          for (const yP of [yAcima, yCarro, yMeio, yBase]) {
-            const feats = map.queryRenderedFeatures(
-              [[ptCarro.x - 6, yP - 6], [ptCarro.x + 6, yP + 6]],
-              { layers: camadasConsulta }
-            );
-            if (feats && feats.some(f => {
-              const p = f.properties || {};
-              const alt = Number(p.render_height ?? p.height ?? 10);
-              return !Number.isFinite(alt) || alt >= 7;
-            })) {
-              bloqueando = true;
-              break;
-            }
-          }
-        }
-      }
-    } catch (e) {}
-
-    const filtroNunca = ['==', ['get', '__radar_none__'], 1];
-    if (!bloqueando) {
-      if (!estado.oclusaoAtiva) return; // Zero chamadas de filtro na direção normal = 60fps puro!
-      for (const par of estado.camadasPrediosGL) {
-        try {
-          if (map.getLayer(par.mainId)) map.setFilter(par.mainId, par.baseFilter);
-          if (map.getLayer(par.ghostId)) map.setFilter(par.ghostId, filtroNunca);
-        } catch (e) {}
-      }
-      estado.oclusaoAtiva = false;
-      estado.ultimaOclusaoPos = null;
-      return;
-    }
-
-    // Só atualiza o filtro do raio estreito se acabou de entrar ou se o carro deslocou > 8m / girou > 8°
-    if (estado.oclusaoAtiva && estado.ultimaOclusaoPos) {
-      const distM = G.haversineMetros(estado.ultimaOclusaoPos, pos);
-      const dAng = Math.abs((((bearing - estado.ultimaOclusaoBrg) + 540) % 360) - 180);
-      if (!forcar && distM < 8 && dAng < 8) return;
-    }
-
-    // Posição real da lente da câmera 3D no MapLibre para o raio cobrir exatamente da câmera até o carro
-    let camPos = null;
-    try {
-      if (typeof map.getFreeCameraOptions === 'function') {
-        const opt = map.getFreeCameraOptions();
-        const ll = opt && opt.position && opt.position.toLngLat && opt.position.toLngLat();
-        if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lng)) {
-          camPos = { lat: ll.lat, lon: ll.lng };
-        }
-      }
-    } catch (e) {}
-
-    const raio = G.criarRaioOclusaoCamera(pos, bearing, camPos);
-    if (!raio) return;
+    const ponto = { type: 'Point', coordinates: [Number(pos.lon), Number(pos.lat)] };
     for (const par of estado.camadasPrediosGL) {
       try {
         if (map.getLayer(par.mainId)) {
-          map.setFilter(par.mainId, ['all', par.baseFilter, ['>=', ['distance', raio], 11]]);
-        }
-        if (map.getLayer(par.ghostId)) {
-          map.setFilter(par.ghostId, ['all', par.baseFilter, ['<', ['distance', raio], 11]]);
+          map.setFilter(par.mainId, ['all', par.baseFilter, ['>=', ['distance', ponto], 195]]);
         }
       } catch (e) {}
     }
-    estado.oclusaoAtiva = true;
-    estado.ultimaOclusaoPos = { lat: Number(pos.lat), lon: Number(pos.lon) };
-    estado.ultimaOclusaoBrg = bearing;
+    estado.filtroDistanciaPrediosPos = { lat: Number(pos.lat), lon: Number(pos.lon) };
   }
 
-  // Prioridade de carregamento ao redor do carro: se os tiles vetoriais tiverem cobertura parcial de prédios perto da rota,
-  // busca polígonos REAIS de prédios/casas do OSM ao redor do carro sem travar a renderização
-  async function verificarECarregarPrediosLocais(pos) {
-    if (estado.modoMapa !== '3d' || !estado.mapGL || !pos || !G.extrairPrediosOSMParaGeoJSON) return;
-    if (estado.prediosLocalPos && G.haversineMetros(estado.prediosLocalPos, pos) < 300) return;
-    const agora = Date.now();
-    if (estado.prediosLocalTentativaMs && agora - estado.prediosLocalTentativaMs < 12000) return;
-
+  // Extração instantânea (0ms de rede) de edificações reais dos tiles vetoriais já carregados perto do carro,
+  // garantindo casas com telhado e prédios com janelas imediatos enquanto o Overpass enriquece com lojas/comércios reais.
+  function extrairEdificacoesDeTilesVetoriais(pos) {
+    if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.cena3D || !estado.fonteVetorialGL || !pos || !G.extrairEdificacoes3DOSM) return;
+    if (estado.edificacoes3D.length >= 25) return;
     const map = estado.mapGL;
-    const srcLocal = map.getSource('radar-osm-buildings-src');
-    if (!srcLocal) return;
-
-    // Verifica se os tiles vetoriais já renderizaram boa densidade de prédios ao redor do carro
-    let qtdVetorial = 0;
     try {
-      const camadasVet = estado.camadasPrediosGL
-        .map(p => p.mainId)
-        .filter(id => id !== 'radar-osm-buildings-local' && map.getLayer(id));
-      const canvas = map.getCanvas && map.getCanvas();
-      if (camadasVet.length && canvas) {
-        const w = canvas.clientWidth || 400;
-        const h = canvas.clientHeight || 600;
-        const feats = map.queryRenderedFeatures(
-          [[w * 0.12, h * 0.28], [w * 0.88, h * 0.92]],
-          { layers: camadasVet }
-        );
-        qtdVetorial = feats ? feats.length : 0;
+      const feats = map.querySourceFeatures(estado.fonteVetorialGL, { sourceLayer: 'building' });
+      if (!Array.isArray(feats) || !feats.length) return;
+      const elems = [];
+      const vistos = new Set();
+      for (const f of feats) {
+        const geom = f && f.geometry;
+        if (!geom || (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon')) continue;
+        const anel = geom.type === 'Polygon' ? (geom.coordinates && geom.coordinates[0]) : (geom.coordinates && geom.coordinates[0] && geom.coordinates[0][0]);
+        if (!Array.isArray(anel) || anel.length < 4) continue;
+        const p0 = anel[0];
+        if (!Array.isArray(p0) || p0.length < 2) continue;
+        const chave = `${Math.round(p0[0] * 10000)},${Math.round(p0[1] * 10000)}`;
+        if (vistos.has(chave)) continue;
+        vistos.add(chave);
+        const dist = G.haversineMetros(pos, { lat: p0[1], lon: p0[0] });
+        if (dist > 230) continue;
+        const props = f.properties || {};
+        elems.push({
+          type: 'way',
+          id: `vt_${chave}`,
+          tags: {
+            building: props.building || 'yes',
+            height: props.render_height || props.height || '',
+            'building:levels': props['building:levels'] || ''
+          },
+          geometry: anel.map(pt => ({ lon: pt[0], lat: pt[1] }))
+        });
+        if (elems.length >= 160) break;
+      }
+      if (!elems.length) return;
+      const itens = G.extrairEdificacoes3DOSM(elems, pos, 130);
+      if (itens.length && estado.edificacoes3D.length < itens.length) {
+        estado.edificacoes3D = itens;
+        estado.cena3D.setEdificacoes(itens);
+        atualizarFiltroSkylineDistante(pos, true);
       }
     } catch (e) {}
+  }
 
-    // Se a cobertura vetorial perto do carro já está cheia, não duplica nem gasta dados no celular
-    if (qtdVetorial >= 22) {
-      estado.prediosLocalPos = { lat: Number(pos.lat), lon: Number(pos.lon) };
-      return;
-    }
+  // Carregamento progressivo leve ao redor do carro (célula de ~235m): traz prédios reais + lojas/restaurantes/estabelecimentos + árvores + semáforos do OSM
+  // sem baixar a cidade inteira e sem engasgar o celular durante a direção!
+  async function carregarCidadeProgressivaAoRedor(pos, forcar) {
+    if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.cena3D || !pos || !G.extrairEdificacoes3DOSM) return;
+    if (!forcar && estado.prediosLocalPos && G.haversineMetros(estado.prediosLocalPos, pos) < 135) return;
+    const agora = Date.now();
+    if (!forcar && estado.prediosLocalTentativaMs && agora - estado.prediosLocalTentativaMs < 11000) return;
 
     estado.prediosLocalTentativaMs = agora;
     const seq = ++estado.prediosLocalSeq;
     const lat = Number(pos.lat).toFixed(5);
     const lon = Number(pos.lon).toFixed(5);
-    const q = `[out:json][timeout:6];way["building"](around:380,${lat},${lon});out body geom 220;`;
+    const q = `[out:json][timeout:6];
+      way["building"](around:235,${lat},${lon});out body geom 135;
+      (node["shop"](around:235,${lat},${lon});node["amenity"](around:235,${lat},${lon});node["tourism"](around:235,${lat},${lon});node["office"](around:235,${lat},${lon}););out body 65;
+      node["natural"="tree"](around:235,${lat},${lon});out body 40;
+      node["highway"="traffic_signals"](around:235,${lat},${lon});out body 15;`;
 
     for (const url of OVERPASS_AMBIENTE) {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 5500);
+      const timer = setTimeout(() => ctrl.abort(), 5800);
       try {
         const r = await fetch(url, {
           method: 'POST',
@@ -1407,12 +2009,42 @@
         clearTimeout(timer);
         if (!r.ok) continue;
         const j = await r.json();
-        if (!estado.aberto || !estado.mapGL || seq !== estado.prediosLocalSeq) return;
-        const fc = G.extrairPrediosOSMParaGeoJSON(j && j.elements, 220);
-        if (fc && fc.features && fc.features.length) {
-          const s = estado.mapGL.getSource('radar-osm-buildings-src');
-          if (s) s.setData(fc);
+        if (!estado.aberto || !estado.mapGL || !estado.cena3D || seq !== estado.prediosLocalSeq) return;
+        const elems = (j && Array.isArray(j.elements)) ? j.elements : [];
+
+        const itens = G.extrairEdificacoes3DOSM(elems, pos, 145);
+        if (itens.length) {
+          estado.edificacoes3D = itens;
+          estado.cena3D.setEdificacoes(itens);
           estado.prediosLocalPos = { lat: Number(pos.lat), lon: Number(pos.lon) };
+          atualizarFiltroSkylineDistante(pos, true);
+        }
+
+        // Mescla árvores e semáforos locais reais caso o carregamento da rota ainda não tenha trazido tudo
+        const arvLocais = elems
+          .filter(e => e.type === 'node' && e.tags && e.tags.natural === 'tree' && e.lat != null && e.lon != null)
+          .map(e => ({ lat: e.lat, lon: e.lon, escala: 1.0 }));
+        if (arvLocais.length) {
+          const mapaArv = new Map();
+          for (const a of [...estado.arvoresOSM, ...arvLocais]) {
+            const k = `${Math.round(a.lat * 20000)},${Math.round(a.lon * 20000)}`;
+            if (!mapaArv.has(k)) mapaArv.set(k, a);
+          }
+          estado.arvoresOSM = Array.from(mapaArv.values()).slice(0, 96);
+          estado.cena3D.setArvores(estado.arvoresOSM);
+        }
+
+        const semLocais = elems
+          .filter(e => e.type === 'node' && e.tags && e.tags.highway === 'traffic_signals' && e.lat != null && e.lon != null)
+          .map(e => ({ lat: e.lat, lon: e.lon }));
+        if (semLocais.length) {
+          const mapaSem = new Map();
+          for (const s of [...estado.semaforosOSM, ...semLocais]) {
+            const k = `${Math.round(s.lat * 20000)},${Math.round(s.lon * 20000)}`;
+            if (!mapaSem.has(k)) mapaSem.set(k, s);
+          }
+          estado.semaforosOSM = Array.from(mapaSem.values()).slice(0, 45);
+          estado.cena3D.setSemaforos(estado.semaforosOSM);
         }
         return;
       } catch (e) {
@@ -1428,7 +2060,7 @@
 
   function calcularPaddingCamera(ratio) {
     if (!estado.paddingCacheH) atualizarCacheAlturaMapa();
-    return { top: Math.round(estado.paddingCacheH * (ratio || 0.38)), bottom: 0, left: 0, right: 0 };
+    return { top: Math.round(estado.paddingCacheH * (ratio || 0.36)), bottom: 0, left: 0, right: 0 };
   }
 
   async function montarMapa3D() {
@@ -1445,6 +2077,8 @@
     destruirMapas();
     atualizarCacheAlturaMapa();
     const centro = estado.ultimaPos || estado.origemAtual || estado.destino || { lat: -23.5505, lon: -46.6333 };
+    const softwareGL = ehSoftwareWebGL();
+    const pixelRatioAlvo = softwareGL ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
 
     for (const estiloUrl of ESTILOS_3D) {
       if (seq !== estado.mapaSeq || !estado.aberto) return false;
@@ -1467,15 +2101,15 @@
             container: 'gpsMapaCanvas',
             style: estiloUrl,
             center: [Number(centro.lon), Number(centro.lat)],
-            zoom: 18.8,
-            pitch: 70,
-            maxPitch: 78,
+            zoom: 18.6,
+            pitch: 68,
+            maxPitch: 73,
             bearing: estado.headingAtual || 0,
-            antialias: true,
-            pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-            maxTileCacheSize: 96,
+            antialias: !softwareGL,
+            pixelRatio: pixelRatioAlvo,
+            maxTileCacheSize: 48,
             refreshExpiredTiles: false,
-            fadeDuration: 120,
+            fadeDuration: 100,
             attributionControl: false
           });
           map.addControl(new window.maplibregl.AttributionControl({ compact: true }), 'bottom-right');
@@ -1490,7 +2124,10 @@
           map.on('moveend', () => {
             if (!estado.aberto || !estado.dirigindo || !estado.seguirCamera) return;
             const pRef = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual);
-            if (pRef) atualizarOclusaoPredioCamera(pRef, obterBearingAlinhado(pRef, estado.headingAtual), false);
+            if (pRef) {
+              atualizarFiltroSkylineDistante(pRef, false);
+              carregarCidadeProgressivaAoRedor(pRef, false);
+            }
           });
           map.on('dragstart', () => {
             estado.camSeguindoCarro = false;
@@ -1512,27 +2149,36 @@
             estado.mapGL = map;
             estado.modoMapa = '3d';
             $('gpsModoBadge').textContent = estado.usandoCarro3D ? 'Mapa 3D · Carro' : 'Mapa 3D · OSM';
-            // Já posiciona câmera baixa e próxima atrás do carro no terço inferior
+            // Já posiciona câmera baixa e próxima atrás do carro no terço inferior com céu azul amplo visível
             map.jumpTo({
               center: [Number(centro.lon), Number(centro.lat)],
-              zoom: 18.8,
-              pitch: 70,
+              zoom: 18.6,
+              pitch: 68,
               bearing: estado.headingAtual || 0,
-              padding: calcularPaddingCamera(0.32)
+              padding: calcularPaddingCamera(0.35)
             });
+            // Se a rota já chegou antes do estilo, desenha imediatamente a fita azul 3D + postes
+            if (estado.rota && estado.rota.coords && estado.rota.coords.length) {
+              desenharRotaNoMapa();
+            }
+            if (estado.semaforosOSM.length || estado.arvoresOSM.length) {
+              exibirAmbienteOSMNoMapa();
+            }
+            // Dispara carregamento progressivo da célula local imediatamente (em paralelo com os tiles!)
+            const pIni = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual) || centro;
+            carregarCidadeProgressivaAoRedor(pIni, true);
             map.once('idle', () => {
               if (!estado.aberto || estado.mapGL !== map) return;
               const pRef = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual) || centro;
-              atualizarOclusaoPredioCamera(pRef, estado.headingAtual || 0, true);
-              verificarECarregarPrediosLocais(pRef);
+              extrairEdificacoesDeTilesVetoriais(pRef);
+              atualizarFiltroSkylineDistante(pRef, true);
             });
             concluir(true);
           };
-          // style.load dispara assim que o JSON do estilo carrega (<1s), sem congelar esperando 50 tiles do horizonte
+          // style.load dispara assim que o JSON do estilo carrega (<1s), sem congelar esperando dezenas de tiles
           map.once('style.load', inicializarCena3D);
           map.once('load', inicializarCena3D);
           map.on('error', ev => {
-            // Só aborta se o próprio estilo falhou antes de carregar (ignora ícones/tiles individuais)
             const msg = String((ev && ev.error && ev.error.message) || '');
             if (!finalizado && /style|Failed to fetch|NetworkError/i.test(msg)) {
               concluir(false);
@@ -1592,6 +2238,12 @@
           geometry: { type: 'LineString', coordinates: coords }
         });
       }
+      if (estado.cena3D) {
+        estado.cena3D.setRota(coords);
+        if (G.gerarPostesAoLongoDaRota) {
+          estado.cena3D.setPostes(G.gerarPostesAoLongoDaRota(coords, 36));
+        }
+      }
       if (!estado.dirigindo && coords.length >= 2) {
         const inicio = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual) || { lat: coords[0][1], lon: coords[0][0], bearing: estado.headingAtual || 0 };
         const cam = G.calcularCameraInteligente({
@@ -1601,20 +2253,20 @@
           dirigindo: false
         });
         const brg = Number.isFinite(inicio.bearing) ? inicio.bearing : (estado.headingAtual || 0);
-        const zoomAlvo = Math.min(cam.zoom, 18.8);
+        const zoomAlvo = Math.min(cam.zoom, 18.7);
         estado.mapGL.easeTo({
           center: [Number(inicio.lon), Number(inicio.lat)],
           bearing: brg,
           pitch: cam.pitch,
           zoom: zoomAlvo,
           padding: calcularPaddingCamera(cam.lookAheadPaddingRatio),
-          duration: 600
+          duration: 550
         });
         setTimeout(() => {
           if (!estado.aberto || !estado.mapGL) return;
-          atualizarOclusaoPredioCamera(inicio, brg, true);
-          verificarECarregarPrediosLocais(inicio);
-        }, 680);
+          extrairEdificacoesDeTilesVetoriais(inicio);
+          carregarCidadeProgressivaAoRedor(inicio, false);
+        }, 620);
       }
     } else if (estado.modoMapa === '2d' && estado.mapLeaf && window.L) {
       if (estado.layerRotaLeaf) { try { estado.mapLeaf.removeLayer(estado.layerRotaLeaf); } catch (e) {} }
@@ -1753,8 +2405,8 @@
           duration: duracaoMs,
           easing: forcar ? (t => 1 - Math.pow(1 - t, 3)) : (t => t)
         });
-        atualizarOclusaoPredioCamera(alvo, rumoAlvo, !!forcar);
-        verificarECarregarPrediosLocais(alvo);
+        atualizarFiltroSkylineDistante(alvo, !!forcar);
+        carregarCidadeProgressivaAoRedor(alvo, false);
       } else {
         estado.camSeguindoCarro = false;
         estado.mapGL.easeTo({
@@ -1763,10 +2415,10 @@
           pitch: cam.pitch,
           zoom: cam.zoom,
           padding: calcularPaddingCamera(cam.lookAheadPaddingRatio),
-          duration: 600,
+          duration: 550,
           easing: t => 1 - Math.pow(1 - t, 3)
         });
-        atualizarOclusaoPredioCamera(alvo, rumoAlvo, !!forcar);
+        atualizarFiltroSkylineDistante(alvo, !!forcar);
       }
     } else if (estado.modoMapa === '2d' && estado.mapLeaf) {
       estado.mapLeaf.setView([Number(alvo.lat), Number(alvo.lon)], Math.round(cam.zoom), { animate: false });

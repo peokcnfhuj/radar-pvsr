@@ -22,7 +22,8 @@
   ];
   const OVERPASS_AMBIENTE = [
     'https://overpass-api.de/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter'
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter'
   ];
 
   const estado = {
@@ -35,6 +36,7 @@
     origemAtual: null,
     usandoGpsReal: false,
     ultimaPos: null,
+    ultimoGpsMs: 0,
     headingAtual: 0,
     velocidadeKmh: null,
     rota: null, // { coords, distanciaTotalM, duracaoTotalS, passos, linhaDireta }
@@ -46,6 +48,9 @@
     timerRetryRota: null,
     mapGL: null,
     mapLeaf: null,
+    camadasPrediosGL: [],
+    alturaPrediosBaseExpr: null,
+    ultimoCorredorMs: 0,
     cena3D: null, // controlador da camada custom Three.js no MapLibre
     usandoCarro3D: false,
     markerUsuarioGL: null, // fallback caso Three.js não carregue
@@ -389,47 +394,54 @@
   function construirCarro3D(THREE) {
     const grupo = new THREE.Group();
 
-    // 1) Sombra suave de contato no chão
+    // 1) Sombra suave de contato + anel luminoso dourado sutil sobre a linha da rota
     const sombraTex = criarTexturaSombraCarro(THREE);
     const sombra = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.85, 5.4),
+      new THREE.PlaneGeometry(3.2, 5.9),
       new THREE.MeshBasicMaterial({ map: sombraTex, transparent: true, depthWrite: false })
     );
     sombra.rotation.x = -Math.PI / 2;
-    sombra.position.y = 0.04;
+    sombra.position.y = 0.03;
     grupo.add(sombra);
 
-    // Materiais Phong com leve emissive diurno: branco perolado nítido mesmo sem envMap PBR
-    const matPintura = new THREE.MeshPhongMaterial({
-      color: 0xffffff,
-      emissive: 0x525d6d,
-      specular: 0xffffff,
-      shininess: 90
+    const anelHalo = new THREE.Mesh(
+      new THREE.RingGeometry(2.15, 2.55, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false })
+    );
+    anelHalo.rotation.x = -Math.PI / 2;
+    anelHalo.position.y = 0.05;
+    grupo.add(anelHalo);
+
+    // Materiais Lambert (independentes de camera.matrixWorldInverse) em ouro metálico premium brilhante em qualquer rumo
+    const matPintura = new THREE.MeshLambertMaterial({
+      color: 0xffd257,
+      emissive: 0x7c5308
     });
-    const matPinturaBase = new THREE.MeshPhongMaterial({
-      color: 0xe2e8f0,
-      emissive: 0x3b4658,
-      specular: 0xcbd5e1,
-      shininess: 55
+    const matOuroClaro = new THREE.MeshLambertMaterial({
+      color: 0xffea9f,
+      emissive: 0x996b10
     });
-    const matVidro = new THREE.MeshPhongMaterial({
-      color: 0x1e293b,
-      emissive: 0x0f172a,
-      specular: 0x93c5fd,
-      shininess: 110
+    const matPinturaBase = new THREE.MeshLambertMaterial({
+      color: 0xc98a12,
+      emissive: 0x4f3204
+    });
+    const matVidro = new THREE.MeshLambertMaterial({
+      color: 0x1a2840,
+      emissive: 0x0a1324
     });
     const matPneu = new THREE.MeshLambertMaterial({
-      color: 0x111827
+      color: 0x111827,
+      emissive: 0x06090f
     });
-    const matRoda = new THREE.MeshPhongMaterial({
-      color: 0xe2e8f0,
-      emissive: 0x334155,
-      shininess: 75
+    const matRoda = new THREE.MeshLambertMaterial({
+      color: 0xf5cb5c,
+      emissive: 0x6b4706
     });
     const matDetalheEscuro = new THREE.MeshLambertMaterial({
-      color: 0x1e293b
+      color: 0x1e293b,
+      emissive: 0x0b111c
     });
-    const matLanterna = new THREE.MeshBasicMaterial({ color: 0xff2b3a });
+    const matLanterna = new THREE.MeshBasicMaterial({ color: 0xff1f38 });
     const matFarol = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
 
     // 2) Perfil lateral esculpido do chassi (ExtrudeGeometry com bevel suave)
@@ -447,64 +459,70 @@
     perfil.closePath();
 
     const chassiGeo = new THREE.ExtrudeGeometry(perfil, {
-      depth: 1.74,
+      depth: 1.78,
       bevelEnabled: true,
       bevelThickness: 0.14,
       bevelSize: 0.10,
       bevelSegments: 3
     });
-    chassiGeo.translate(0, 0, -0.87);
+    chassiGeo.translate(0, 0, -0.89);
     // Perfil foi desenhado em XY (+X=frente, +Y=cima, Z=largura); rotaciona para +Z=frente!
     chassiGeo.rotateY(-Math.PI / 2);
     const chassi = new THREE.Mesh(chassiGeo, matPintura);
     grupo.add(chassi);
 
-    // 3) Saia inferior / para-choques esportivos
-    const baseInferior = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.22, 4.34), matPinturaBase);
+    // 3) Saia inferior / para-choques esportivos dourado-escuro + vinco brilhante no capô e porta-malas
+    const baseInferior = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.24, 4.38), matPinturaBase);
     baseInferior.position.set(0, 0.34, 0);
     grupo.add(baseInferior);
 
+    const capoBrilho = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.08, 1.12), matOuroClaro);
+    capoBrilho.position.set(0, 0.98, 1.48);
+    const malaBrilho = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.09, 0.52), matOuroClaro);
+    malaBrilho.position.set(0, 0.98, -1.90);
+    grupo.add(capoBrilho, malaBrilho);
+
     // 4) Cabine de vidro escuro panorâmico (para-brisa + laterais + vidro traseiro)
     const vidroPerfil = new THREE.Shape();
-    vidroPerfil.moveTo(1.02, 0.95);
-    vidroPerfil.lineTo(0.40, 1.41);
-    vidroPerfil.lineTo(-0.90, 1.41);
-    vidroPerfil.lineTo(-1.66, 0.99);
+    vidroPerfil.moveTo(1.02, 0.96);
+    vidroPerfil.lineTo(0.40, 1.40);
+    vidroPerfil.lineTo(-0.88, 1.40);
+    vidroPerfil.lineTo(-1.62, 1.00);
     vidroPerfil.closePath();
     const vidroGeo = new THREE.ExtrudeGeometry(vidroPerfil, {
-      depth: 1.68,
+      depth: 1.66,
       bevelEnabled: true,
-      bevelThickness: 0.06,
-      bevelSize: 0.05,
+      bevelThickness: 0.05,
+      bevelSize: 0.04,
       bevelSegments: 2
     });
-    vidroGeo.translate(0, 0, -0.84);
+    vidroGeo.translate(0, 0, -0.83);
     vidroGeo.rotateY(-Math.PI / 2);
     const cabineVidro = new THREE.Mesh(vidroGeo, matVidro);
-    cabineVidro.scale.set(1.03, 1.0, 1.0);
+    cabineVidro.scale.set(1.02, 1.0, 1.0);
     grupo.add(cabineVidro);
 
-    // 5) Painel de teto perolado sobre o vidro panorâmico
-    const teto = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.08, 1.32), matPintura);
-    teto.position.set(0, 1.48, -0.25);
+    // 5) Painel de teto dourado-champagne sobre o vidro panorâmico (bem visível de cima/trás)
+    const teto = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.11, 1.38), matOuroClaro);
+    teto.position.set(0, 1.49, -0.24);
     grupo.add(teto);
 
-    // 6) Barra luminosa traseira vermelha (assinatura de navegação 3D vista de trás)
-    const faixaTraseira = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.14, 0.08), matLanterna);
-    faixaTraseira.position.set(0, 0.80, -2.23);
+    // 6) Barra luminosa traseira vermelha (assinatura de navegação 3D vista de trás) + detalhe dourado
+    const faixaTraseira = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.18, 0.10), matLanterna);
+    faixaTraseira.position.set(0, 0.80, -2.24);
     grupo.add(faixaTraseira);
 
-    const difusorTraseiro = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.24, 0.09), matDetalheEscuro);
-    difusorTraseiro.position.set(0, 0.38, -2.22);
+    const difusorTraseiro = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.24, 0.10), matDetalheEscuro);
+    difusorTraseiro.position.set(0, 0.38, -2.23);
     grupo.add(difusorTraseiro);
 
     // 7) Faróis dianteiros + grade frontal
-    const farolE = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.08), matFarol);
-    farolE.position.set(-0.62, 0.72, 2.23);
+    const farolE = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.14, 0.09), matFarol);
+    farolE.position.set(-0.62, 0.72, 2.24);
     const farolD = farolE.clone();
     farolD.position.x = 0.62;
-    const gradeF = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.22, 0.08), matDetalheEscuro);
-    gradeF.position.set(0, 0.48, 2.23);
+    const gradeF = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.22, 0.09), matDetalheEscuro);
+    gradeF.position.set(0, 0.48, 2.24);
     grupo.add(farolE, farolD, gradeF);
 
     // 8) Retrovisores laterais
@@ -583,18 +601,19 @@
     const sceneCarro = new THREE.Scene();
     const camera = new THREE.Camera();
 
-    // Iluminação diurna com volume real tanto no ambiente (semáforos/árvores) quanto no carro 3D
-    function adicionarLuzes(destinoScene) {
-      destinoScene.add(new THREE.HemisphereLight(0xf0f7ff, 0x475569, 1.4));
-      const sun = new THREE.DirectionalLight(0xfffaf0, 1.5);
-      sun.position.set(35, 90, 45);
+    // Iluminação 360° de estúdio diurno para destacar o carro dourado e o ambiente em qualquer rumo
+    function adicionarLuzes(destinoScene, ehCarro) {
+      destinoScene.add(new THREE.AmbientLight(ehCarro ? 0xfff6dc : 0xf8fafc, ehCarro ? 1.25 : 0.75));
+      destinoScene.add(new THREE.HemisphereLight(0xfffaf0, ehCarro ? 0x8a6116 : 0x475569, ehCarro ? 1.15 : 1.1));
+      const sun = new THREE.DirectionalLight(0xfff8e1, ehCarro ? 1.35 : 1.3);
+      sun.position.set(45, 110, 55);
       destinoScene.add(sun);
-      const fill = new THREE.DirectionalLight(0xbae6fd, 0.6);
-      fill.position.set(-40, 35, -35);
+      const fill = new THREE.DirectionalLight(0xffe8a3, ehCarro ? 1.05 : 0.55);
+      fill.position.set(-45, 70, -55);
       destinoScene.add(fill);
     }
-    adicionarLuzes(sceneAmbiente);
-    adicionarLuzes(sceneCarro);
+    adicionarLuzes(sceneAmbiente, false);
+    adicionarLuzes(sceneCarro, true);
 
     const carroGrupo = construirCarro3D(THREE);
     sceneCarro.add(carroGrupo);
@@ -759,9 +778,9 @@
         carroGrupo.position.set(locCarro.x, 0.16, locCarro.z);
         carroGrupo.rotation.y = (posVisual.heading * Math.PI) / 180;
 
-        // Escala heroica legível do carro 3D conforme zoom (destaque claro na pista em cidade e rodovia)
-        const zoom = map.getZoom ? map.getZoom() : 17.5;
-        const escalaCarro = Math.max(2.15, Math.min(5.2, Math.pow(2, 18.0 - zoom) * 2.25));
+        // Escala grande e imponente do carro dourado conforme zoom (sempre protagonista sobre a rota)
+        const zoom = map.getZoom ? map.getZoom() : 18.8;
+        const escalaCarro = Math.max(2.9, Math.min(6.4, Math.pow(2, 18.85 - zoom) * 3.15));
         carroGrupo.scale.setScalar(escalaCarro);
 
         const m = new THREE.Matrix4().fromArray(matrix);
@@ -825,6 +844,9 @@
   function destruirMapas() {
     estado.cena3D = null;
     estado.usandoCarro3D = false;
+    estado.camadasPrediosGL = [];
+    estado.alturaPrediosBaseExpr = null;
+    estado.ultimoCorredorMs = 0;
     try { if (estado.mapGL) { estado.mapGL.remove(); estado.mapGL = null; } } catch (e) { estado.mapGL = null; }
     try {
       if (estado.mapLeaf) {
@@ -909,16 +931,19 @@
         }
       }
 
-      // 4) Prédios 3D: atualiza camadas fill-extrusion existentes (evita o cinza chapado do OpenFreeMap!) ou cria nova
+      // 4) Prédios 3D: aplica volume com transparência elegante (0.72) e registra camadas para abrir corredor livre na direção
       const extrusoes = layers.filter(l => l.type === 'fill-extrusion');
+      estado.alturaPrediosBaseExpr = alturaPrediosExpressao;
+      estado.camadasPrediosGL = [];
       if (extrusoes.length) {
         for (const ext of extrusoes) {
           try {
             map.setPaintProperty(ext.id, 'fill-extrusion-color', corPrediosExpressao);
             map.setPaintProperty(ext.id, 'fill-extrusion-height', alturaPrediosExpressao);
             map.setPaintProperty(ext.id, 'fill-extrusion-base', ['coalesce', ['get', 'render_min_height'], 0]);
-            map.setPaintProperty(ext.id, 'fill-extrusion-opacity', 0.94);
+            map.setPaintProperty(ext.id, 'fill-extrusion-opacity', 0.72);
             map.setPaintProperty(ext.id, 'fill-extrusion-vertical-gradient', true);
+            estado.camadasPrediosGL.push(ext.id);
           } catch (e) {}
         }
       } else if (fonteVetorial) {
@@ -932,10 +957,11 @@
             'fill-extrusion-color': corPrediosExpressao,
             'fill-extrusion-height': alturaPrediosExpressao,
             'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-            'fill-extrusion-opacity': 0.94,
+            'fill-extrusion-opacity': 0.72,
             'fill-extrusion-vertical-gradient': true
           }
         }, camadaRotulo ? camadaRotulo.id : undefined);
+        estado.camadasPrediosGL.push('radar-3d-buildings');
       }
 
       // 5) Ruas com asfalto legível, bordas e faixas tracejadas reais nas vias principais/arteriais
@@ -1064,6 +1090,33 @@
     }, camadaAntes);
   }
 
+  // Abre um corredor visual livre entre a câmera, o carro e a pista à frente:
+  // prédios dentro de 30m da linha de visão ficam planos/ocultos e sobem suavemente até altura real a 64m
+  function atualizarCorredorPredios3D(pos, bearing, forcar) {
+    if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.camadasPrediosGL.length || !estado.alturaPrediosBaseExpr) return;
+    if (!pos || !G.criarCorredorVisaoCamera) return;
+    const agora = Date.now();
+    if (!forcar && agora - estado.ultimoCorredorMs < 350) return;
+    estado.ultimoCorredorMs = agora;
+
+    const corredor = G.criarCorredorVisaoCamera(pos, bearing, estado.rota && estado.rota.coords);
+    if (!corredor) return;
+
+    const alturaComCorredor = [
+      '*',
+      estado.alturaPrediosBaseExpr,
+      ['interpolate', ['linear'], ['distance', corredor], 28, 0, 44, 0.22, 66, 1]
+    ];
+    const opacidadeAlvo = estado.dirigindo ? 0.68 : 0.78;
+    for (const id of estado.camadasPrediosGL) {
+      try {
+        if (!estado.mapGL.getLayer(id)) continue;
+        estado.mapGL.setPaintProperty(id, 'fill-extrusion-height', alturaComCorredor);
+        estado.mapGL.setPaintProperty(id, 'fill-extrusion-opacity', opacidadeAlvo);
+      } catch (e) {}
+    }
+  }
+
   function calcularPaddingCamera(ratio) {
     const wrap = document.querySelector('.gpsMapaWrap');
     const h = wrap ? wrap.clientHeight : 520;
@@ -1095,9 +1148,9 @@
             container: 'gpsMapaCanvas',
             style: estiloUrl,
             center: [Number(centro.lon), Number(centro.lat)],
-            zoom: 17.6,
-            pitch: 66,
-            maxPitch: 76,
+            zoom: 18.8,
+            pitch: 70,
+            maxPitch: 78,
             bearing: estado.headingAtual || 0,
             antialias: true,
             attributionControl: false
@@ -1123,14 +1176,15 @@
             estado.mapGL = map;
             estado.modoMapa = '3d';
             $('gpsModoBadge').textContent = estado.usandoCarro3D ? 'Mapa 3D · Carro' : 'Mapa 3D · OSM';
-            // Já posiciona câmera baixa com carro no terço inferior
+            // Já posiciona câmera baixa e próxima atrás do carro no terço inferior
             map.jumpTo({
               center: [Number(centro.lon), Number(centro.lat)],
-              zoom: 17.6,
-              pitch: 66,
+              zoom: 18.8,
+              pitch: 70,
               bearing: estado.headingAtual || 0,
-              padding: calcularPaddingCamera(0.28)
+              padding: calcularPaddingCamera(0.32)
             });
+            atualizarCorredorPredios3D(centro, estado.headingAtual || 0, true);
             concluir(true);
           });
           map.on('error', ev => {
@@ -1196,21 +1250,23 @@
         });
       }
       if (!estado.dirigindo && coords.length >= 2) {
-        const inicio = estado.ultimaPos || estado.origemAtual || { lat: coords[0][1], lon: coords[0][0] };
+        const inicio = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual) || { lat: coords[0][1], lon: coords[0][0], bearing: estado.headingAtual || 0 };
         const cam = G.calcularCameraInteligente({
           distanciaManobraM: 180,
           velocidadeKmh: estado.velocidadeKmh,
           emCurva: false,
           dirigindo: false
         });
+        const brg = Number.isFinite(inicio.bearing) ? inicio.bearing : (estado.headingAtual || 0);
         estado.mapGL.easeTo({
           center: [Number(inicio.lon), Number(inicio.lat)],
-          bearing: estado.headingAtual || 0,
+          bearing: brg,
           pitch: cam.pitch,
-          zoom: Math.min(cam.zoom, 17.6),
+          zoom: Math.min(cam.zoom, 18.8),
           padding: calcularPaddingCamera(cam.lookAheadPaddingRatio),
           duration: 850
         });
+        atualizarCorredorPredios3D(inicio, brg, true);
       }
     } else if (estado.modoMapa === '2d' && estado.mapLeaf && window.L) {
       if (estado.layerRotaLeaf) { try { estado.mapLeaf.removeLayer(estado.layerRotaLeaf); } catch (e) {} }
@@ -1232,19 +1288,32 @@
   function obterPosicaoNaVia(pos) {
     if (!pos) return null;
     if (estado.rota && Array.isArray(estado.rota.coords) && estado.rota.coords.length >= 2 && G.projetarPontoNaRota) {
-      const snap = G.projetarPontoNaRota(pos, estado.rota.coords, 40);
-      if (snap) return snap;
+      // Projeta na linha azul da rota (até 65m); antes de sair do ponto inicial ou sem GPS vivo, fixa no início exato da rota
+      const snap = G.projetarPontoNaRota(pos, estado.rota.coords, 65);
+      if (snap) return { ...snap, naRota: true };
+      if (!estado.usandoGpsReal) {
+        const c0 = { lat: estado.rota.coords[0][1], lon: estado.rota.coords[0][0] };
+        const snapInicio = G.projetarPontoNaRota(c0, estado.rota.coords, 20);
+        if (snapInicio) return { ...snapInicio, naRota: true };
+      }
     }
-    return { lat: Number(pos.lat), lon: Number(pos.lon), bearing: estado.headingAtual || 0 };
+    return { lat: Number(pos.lat), lon: Number(pos.lon), bearing: estado.headingAtual || 0, naRota: false };
+  }
+
+  function obterBearingAlinhado(posSnap, bearingInformado) {
+    // Quando o carro está sobre a rota azul, prioriza o rumo da própria via/rota para alinhar carro e câmera ao trajeto
+    if (posSnap && posSnap.naRota && Number.isFinite(posSnap.bearing)) {
+      return posSnap.bearing;
+    }
+    if (Number.isFinite(bearingInformado)) return bearingInformado;
+    return estado.headingAtual || 0;
   }
 
   function atualizarMarcadores(imediato) {
     const posRaw = estado.ultimaPos || estado.origemAtual;
     const posSnap = obterPosicaoNaVia(posRaw);
     const pos = posSnap || posRaw;
-    const headingVisual = (posSnap && Number.isFinite(posSnap.bearing) && (!estado.usandoGpsReal || !estado.velocidadeKmh || estado.velocidadeKmh < 4))
-      ? posSnap.bearing
-      : (estado.headingAtual || (posSnap ? posSnap.bearing : 0));
+    const headingVisual = obterBearingAlinhado(posSnap, estado.headingAtual);
     const dest = estado.destino;
 
     if (estado.modoMapa === '3d' && estado.mapGL && window.maplibregl) {
@@ -1307,6 +1376,7 @@
     if (!pos || (!estado.seguirCamera && !forcar)) return;
     const posSnap = obterPosicaoNaVia(pos);
     const alvo = posSnap || pos;
+    const rumoAlvo = obterBearingAlinhado(posSnap, bearing);
     const passo = estado.rota && estado.rota.passos[estado.passoAtualIdx];
     const prog = estado.rota ? G.calcularProgressoNavegacao(alvo, estado.rota) : null;
     const cam = G.calcularCameraInteligente({
@@ -1319,13 +1389,14 @@
     if (estado.modoMapa === '3d' && estado.mapGL) {
       estado.mapGL.easeTo({
         center: [Number(alvo.lon), Number(alvo.lat)],
-        bearing: Number.isFinite(bearing) ? bearing : (posSnap && Number.isFinite(posSnap.bearing) ? posSnap.bearing : estado.headingAtual),
+        bearing: rumoAlvo,
         pitch: cam.pitch,
         zoom: cam.zoom,
         padding: calcularPaddingCamera(cam.lookAheadPaddingRatio),
-        duration: forcar ? 750 : 900,
+        duration: forcar ? 700 : 850,
         easing: t => 1 - Math.pow(1 - t, 3)
       });
+      atualizarCorredorPredios3D(alvo, rumoAlvo, !!forcar);
     } else if (estado.modoMapa === '2d' && estado.mapLeaf) {
       estado.mapLeaf.setView([Number(alvo.lat), Number(alvo.lon)], Math.round(cam.zoom), { animate: false });
     }
@@ -1368,23 +1439,22 @@
     }
   }
 
-  /* ===== Dados reais do OSM ao longo da rota: semáforos, parques/árvores e limites maxspeed ===== */
+  /* ===== Dados reais do OSM ao longo da rota: limites maxspeed, semáforos e parques/árvores ===== */
   async function carregarAmbienteRealOSM(coordsRota) {
-    const bbox = G.calcularBBoxRota(coordsRota, 0.0035);
+    const bbox = G.calcularBBoxRota(coordsRota, 0.004);
     if (!bbox) return;
     const seq = ++estado.envSeq;
     const boxStr = bbox.join(',');
-    const q = `[out:json][timeout:7];(
-      node["highway"="traffic_signals"](${boxStr});
-      node["natural"="tree"](${boxStr});
-      way["leisure"~"^(park|garden)$"](${boxStr});
-      way["landuse"~"^(forest|wood)$"](${boxStr});
-      way["highway"]["maxspeed"](${boxStr});
-    );out body geom 90;`;
+    // Orçamentos separados no Overpass QL para que árvores/nós NUNCA trunquem as vias reais com maxspeed
+    const q = `[out:json][timeout:8];
+      (way["highway"]["maxspeed"](${boxStr}); way["highway"]["maxspeed:forward"](${boxStr}); way["highway"]["maxspeed:backward"](${boxStr});); out body geom 120;
+      node["highway"="traffic_signals"](${boxStr}); out body 45;
+      (way["leisure"~"^(park|garden)$"](${boxStr}); way["landuse"~"^(forest|wood)$"](${boxStr});); out body geom 25;
+      node["natural"="tree"](${boxStr}); out body 40;`;
 
     for (const url of OVERPASS_AMBIENTE) {
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 5500);
+      const t = setTimeout(() => ctrl.abort(), 6500);
       try {
         const r = await fetch(url, {
           method: 'POST',
@@ -1401,18 +1471,18 @@
         // 1) Semáforos reais (highway=traffic_signals)
         estado.semaforosOSM = elems
           .filter(e => e.type === 'node' && e.tags && e.tags.highway === 'traffic_signals' && e.lat != null && e.lon != null)
-          .slice(0, 40)
+          .slice(0, 45)
           .map(e => ({ lat: e.lat, lon: e.lon }));
 
         // 2) Árvores reais (natural=tree) + amostra apenas dentro de parques/bosques reais do OSM
         estado.arvoresOSM = G.extrairArvoresDeParquesOSM(elems, 72);
 
-        // 3) Vias reais com maxspeed registrado no OSM
+        // 3) Vias reais com maxspeed (ou maxspeed:forward/backward) registrado no OSM — nunca inventa
         estado.viasOSM = elems
           .filter(e => e.type === 'way' && e.tags && e.tags.highway && Array.isArray(e.geometry) && e.geometry.length >= 2)
           .map(e => ({
             nome: e.tags.name || e.tags.ref || '',
-            limiteKmh: G.extrairLimiteVelocidadeOSM(e.tags.maxspeed),
+            limiteKmh: G.extrairLimiteVelocidadeOSM(e.tags.maxspeed || e.tags['maxspeed:forward'] || e.tags['maxspeed:backward']),
             coords: e.geometry.map(pt => [pt.lon, pt.lat])
           }))
           .filter(v => v.limiteKmh != null || v.nome);
@@ -1489,7 +1559,9 @@
 
   function atualizarHUDNavegacao(pos) {
     if (!estado.rota) return;
-    const refPos = pos || estado.ultimaPos || estado.origemAtual;
+    const refRaw = pos || estado.ultimaPos || estado.origemAtual;
+    const posSnap = obterPosicaoNaVia(refRaw);
+    const refPos = posSnap || refRaw;
     const prog = G.calcularProgressoNavegacao(refPos, estado.rota);
     estado.passoAtualIdx = prog.passoIdx;
 
@@ -1618,6 +1690,8 @@
     if (!estado.aberto || !p || !p.coords) return;
     const novaPos = { lat: p.coords.latitude, lon: p.coords.longitude };
     const anterior = estado.ultimaPos;
+    const agoraMs = Number.isFinite(p.timestamp) ? p.timestamp : Date.now();
+    const dtSegundos = estado.ultimoGpsMs ? (agoraMs - estado.ultimoGpsMs) / 1000 : null;
 
     if (p.coords.heading != null && Number.isFinite(p.coords.heading) && p.coords.heading >= 0) {
       estado.headingAtual = p.coords.heading;
@@ -1625,15 +1699,18 @@
       estado.headingAtual = G.calcularBearing(anterior, novaPos);
     }
 
-    if (p.coords.speed != null && Number.isFinite(p.coords.speed) && p.coords.speed >= 0) {
-      estado.velocidadeKmh = p.coords.speed * 3.6;
-    } else {
-      estado.velocidadeKmh = null;
+    // Velocidade real do GPS (usa coords.speed ou calcula por deslocamento/tempo quando navegador devolve speed=null)
+    const velCalc = G.calcularVelocidadeRealGPS
+      ? G.calcularVelocidadeRealGPS({ speedMs: p.coords.speed, anterior, atual: novaPos, dtSegundos })
+      : (p.coords.speed != null && Number.isFinite(p.coords.speed) && p.coords.speed >= 0 ? p.coords.speed * 3.6 : 0);
+    if (velCalc != null && Number.isFinite(velCalc)) {
+      estado.velocidadeKmh = velCalc;
     }
 
     const primeiraVezGPS = !estado.usandoGpsReal;
     estado.usandoGpsReal = true;
     estado.ultimaPos = novaPos;
+    estado.ultimoGpsMs = agoraMs;
     estado.origemAtual = novaPos;
     atualizarLinksExternos();
     atualizarMarcadores(false);
@@ -1774,6 +1851,7 @@
     estado.chegou = false;
     estado.usandoGpsReal = false;
     estado.ultimaPos = null;
+    estado.ultimoGpsMs = 0;
     estado.velocidadeKmh = null;
     estado.rota = null;
     estado.passoAtualIdx = 0;

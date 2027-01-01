@@ -111,15 +111,17 @@
     return menor;
   }
 
-  // Projeta a posição GPS no ponto mais próximo da rota (map-matching) para manter o carro 3D alinhado na pista
+  // Projeta a posição GPS no ponto mais próximo da rota (map-matching) e calcula o rumo olhando ~18m à frente na rota
   function projetarPontoNaRota(pos, coordsGeoJSON, maxDistM) {
-    const limite = maxDistM != null ? maxDistM : 35;
+    const limite = maxDistM != null ? maxDistM : 65;
     if (!pos || !Array.isArray(coordsGeoJSON) || coordsGeoJSON.length < 2) return null;
     const lat0 = Number(pos.lat) * Math.PI / 180;
     const kx = R_TERRA_M * Math.cos(lat0) * Math.PI / 180;
     const ky = R_TERRA_M * Math.PI / 180;
     let melhor = null;
     let menorDist = limite;
+    let melhorIdx = 0;
+    let melhorT = 0;
     for (let i = 0; i < coordsGeoJSON.length - 1; i++) {
       const aLon = coordsGeoJSON[i][0], aLat = coordsGeoJSON[i][1];
       const bLon = coordsGeoJSON[i + 1][0], bLat = coordsGeoJSON[i + 1][1];
@@ -134,15 +136,93 @@
       const d = Math.hypot(ax + t * dx, ay + t * dy);
       if (d < menorDist) {
         menorDist = d;
+        melhorIdx = i;
+        melhorT = t;
         melhor = {
           lat: aLat + t * (bLat - aLat),
           lon: aLon + t * (bLon - aLon),
           bearing: calcularBearing({ lat: aLat, lon: aLon }, { lat: bLat, lon: bLon }),
-          distanciaM: d
+          distanciaM: d,
+          segmentoIdx: i
         };
       }
     }
+    if (!melhor) return null;
+
+    // Calcula ponto à frente (~18m ao longo da rota) para rumo estável sem tremor em vértices curtos
+    let acumulado = 0;
+    let prev = { lat: melhor.lat, lon: melhor.lon };
+    let alvoFrente = null;
+    for (let j = melhorIdx + 1; j < coordsGeoJSON.length; j++) {
+      const prox = { lat: coordsGeoJSON[j][1], lon: coordsGeoJSON[j][0] };
+      const segM = haversineMetros(prev, prox);
+      if (acumulado + segM >= 18) {
+        const frac = segM > 0 ? (18 - acumulado) / segM : 1;
+        alvoFrente = {
+          lat: prev.lat + (prox.lat - prev.lat) * frac,
+          lon: prev.lon + (prox.lon - prev.lon) * frac
+        };
+        break;
+      }
+      acumulado += segM;
+      prev = prox;
+    }
+    if (!alvoFrente && melhorIdx + 1 < coordsGeoJSON.length) {
+      alvoFrente = { lat: coordsGeoJSON[coordsGeoJSON.length - 1][1], lon: coordsGeoJSON[coordsGeoJSON.length - 1][0] };
+    }
+    if (alvoFrente && haversineMetros(melhor, alvoFrente) >= 1.5) {
+      melhor.bearing = calcularBearing(melhor, alvoFrente);
+    }
     return melhor;
+  }
+
+  // Gera um ponto deslocado em metros a partir de (lat, lon) e rumo (graus)
+  function deslocarPontoMetros(pos, bearingGraus, distMetros) {
+    const latRad = Number(pos.lat) * Math.PI / 180;
+    const brgRad = Number(bearingGraus) * Math.PI / 180;
+    const dLat = (distMetros * Math.cos(brgRad)) / R_TERRA_M;
+    const dLon = (distMetros * Math.sin(brgRad)) / (R_TERRA_M * Math.max(0.1, Math.cos(latRad)));
+    return {
+      lat: Number(pos.lat) + (dLat * 180) / Math.PI,
+      lon: Number(pos.lon) + (dLon * 180) / Math.PI
+    };
+  }
+
+  // Constrói corredor GeoJSON da câmera atrás do carro até a pista à frente para afastar/achatar prédios que tampam o carro/rua
+  function criarCorredorVisaoCamera(pos, bearingGraus, coordsRota) {
+    if (!pos || !numeroValido(pos.lat) || !numeroValido(pos.lon)) return null;
+    const brg = Number.isFinite(bearingGraus) ? bearingGraus : 0;
+    const atras = deslocarPontoMetros(pos, (brg + 180) % 360, 68);
+    const meioAtras = deslocarPontoMetros(pos, (brg + 180) % 360, 32);
+    const frente1 = deslocarPontoMetros(pos, brg, 36);
+    const frente2 = deslocarPontoMetros(pos, brg, 78);
+    const linha = [
+      [atras.lon, atras.lat],
+      [meioAtras.lon, meioAtras.lat],
+      [Number(pos.lon), Number(pos.lat)],
+      [frente1.lon, frente1.lat],
+      [frente2.lon, frente2.lat]
+    ];
+    return {
+      type: 'LineString',
+      coordinates: linha
+    };
+  }
+
+  // Velocidade real em km/h: prioriza coords.speed do GPS; se vier null no navegador, calcula por deslocamento real/tempo
+  function calcularVelocidadeRealGPS({ speedMs, anterior, atual, dtSegundos }) {
+    if (speedMs != null && Number.isFinite(speedMs) && speedMs >= 0) {
+      const kmh = speedMs * 3.6;
+      return kmh <= 220 ? kmh : null;
+    }
+    if (anterior && atual && Number.isFinite(dtSegundos) && dtSegundos >= 0.7 && dtSegundos <= 20) {
+      const distM = haversineMetros(anterior, atual);
+      if (!Number.isFinite(distM)) return null;
+      if (distM < 2.2) return 0;
+      const kmh = (distM / dtSegundos) * 3.6;
+      return kmh <= 200 ? kmh : null;
+    }
+    return 0;
   }
 
   function formatarDistanciaCurta(metros) {
@@ -363,36 +443,36 @@
     return (a + diff * clamp(fator, 0, 1) + 360) % 360;
   }
 
-  // Câmera 3D inteligente por velocidade e proximidade de manobra (transição contínua, sem degraus)
+  // Câmera 3D inteligente de perseguição colada atrás do carro (transição contínua por velocidade e manobra)
   function calcularCameraInteligente({ distanciaManobraM, velocidadeKmh, emCurva, dirigindo } = {}) {
-    const v = Number.isFinite(velocidadeKmh) ? clamp(velocidadeKmh, 0, 130) : 28;
+    const v = Number.isFinite(velocidadeKmh) ? clamp(velocidadeKmh, 0, 130) : 22;
     const d = Number.isFinite(distanciaManobraM) ? Math.max(0, distanciaManobraM) : 260;
 
-    // Curva contínua velocidade -> zoom base (parado/devagar = perto; rodovia = longe)
+    // Câmera próxima colada atrás do carro na cidade e abrindo suavemente em avenidas/rodovias
     let zoomBase;
     if (v <= 20) {
-      zoomBase = lerp(18.7, 18.25, v / 20);
+      zoomBase = lerp(19.55, 19.2, v / 20);
     } else if (v <= 60) {
-      zoomBase = lerp(18.25, 17.25, (v - 20) / 40);
+      zoomBase = lerp(19.2, 18.35, (v - 20) / 40);
     } else if (v <= 100) {
-      zoomBase = lerp(17.25, 16.05, (v - 60) / 40);
+      zoomBase = lerp(18.35, 17.2, (v - 60) / 40);
     } else {
-      zoomBase = lerp(16.05, 15.65, (v - 100) / 30);
+      zoomBase = lerp(17.2, 16.75, (v - 100) / 30);
     }
 
-    // Aproximação suave quando há curva/manobra chegando (< 200 m)
-    const fatorManobra = d < 200 ? (1 - d / 200) : 0;
-    const bonusManobra = fatorManobra * (emCurva ? 0.65 : 0.35);
-    const zoom = Number(clamp(zoomBase + bonusManobra, 15.5, 19.0).toFixed(2));
+    // Aproximação suave ao chegar em curva/manobra (< 180 m)
+    const fatorManobra = d < 180 ? (1 - d / 180) : 0;
+    const bonusManobra = fatorManobra * (emCurva ? 0.55 : 0.3);
+    const zoom = Number(clamp(zoomBase + bonusManobra, 16.5, 19.9).toFixed(2));
 
-    // Pitch baixo/imersivo atrás do carro (~60° em rodovia rápida até ~69° parado/curva)
+    // Pitch bem baixo e imersivo colado atrás do carro (~73° urbano até ~65° rodovia)
     const pitchBase = dirigindo === false
-      ? 64
-      : lerp(69, 60.5, clamp(v / 110, 0, 1)) + fatorManobra * 1.5;
-    const pitch = Number(clamp(pitchBase, 60, 70).toFixed(1));
+      ? 68
+      : lerp(73.5, 65.5, clamp(v / 110, 0, 1)) + fatorManobra * 1.5;
+    const pitch = Number(clamp(pitchBase, 64, 75).toFixed(1));
 
-    // Padding superior coloca o carro 3D no terço inferior da tela (~64% de altura), acima da placa da rua e com horizonte visível
-    const lookAheadPaddingRatio = dirigindo === false ? 0.24 : 0.29;
+    // Padding superior posiciona o carro 3D grande no terço inferior com a pista longa à frente
+    const lookAheadPaddingRatio = dirigindo === false ? 0.28 : 0.38;
     return { zoom, pitch, lookAheadPaddingRatio };
   }
 
@@ -401,11 +481,13 @@
     return calcularCameraInteligente(opcoes).zoom;
   }
 
-  // Extrai limite de velocidade real da tag maxspeed do OSM; nunca inventa quando ausente/ambíguo
+  // Extrai limite de velocidade real das tags maxspeed do OSM; nunca inventa quando ausente/ambíguo
   function extrairLimiteVelocidadeOSM(maxspeedTag) {
     if (maxspeedTag == null) return null;
-    const s = String(maxspeedTag).trim().toLowerCase();
-    if (!s) return null;
+    const raw = String(maxspeedTag).trim().toLowerCase();
+    if (!raw) return null;
+    // Se vier no formato "60;50" ou "50|60", usa o primeiro valor numérico real
+    const s = raw.split(/[;|]/)[0].trim();
     const mMph = s.match(/^(\d{1,3})\s*mph$/);
     if (mMph) {
       const kmh = Math.round(Number(mMph[1]) * 1.60934);
@@ -419,24 +501,37 @@
     return null;
   }
 
-  // Localiza a via real do OSM mais próxima da posição atual (até 45 m)
+  // Localiza a via real do OSM mais próxima da posição atual (até 55 m), priorizando vias que tenham maxspeed real
   function encontrarViaAtualOSM(pos, viasOSM) {
     if (!pos || !Array.isArray(viasOSM) || !viasOSM.length) return null;
-    let melhor = null;
-    let menorDist = 45;
+    let melhorComLimite = null;
+    let menorDistComLimite = 55;
+    let melhorGeral = null;
+    let menorDistGeral = 55;
     for (const via of viasOSM) {
       if (!via || !Array.isArray(via.coords) || via.coords.length < 2) continue;
       const d = distanciaParaRotaMetros(pos, via.coords);
-      if (d < menorDist) {
-        menorDist = d;
-        melhor = {
+      if (d < menorDistGeral) {
+        menorDistGeral = d;
+        melhorGeral = {
           nome: via.nome || '',
           limiteKmh: via.limiteKmh != null ? via.limiteKmh : null,
           distanciaM: d
         };
       }
+      if (via.limiteKmh != null && d < menorDistComLimite) {
+        menorDistComLimite = d;
+        melhorComLimite = {
+          nome: via.nome || '',
+          limiteKmh: via.limiteKmh,
+          distanciaM: d
+        };
+      }
     }
-    return melhor;
+    if (melhorComLimite && (!melhorGeral || menorDistComLimite <= menorDistGeral + 16)) {
+      return melhorComLimite;
+    }
+    return melhorGeral;
   }
 
   function obterNomeRuaAtual({ rota, passoIdx, viaOSM } = {}) {
@@ -581,6 +676,9 @@
     distanciaPontoSegmentoMetros,
     distanciaParaRotaMetros,
     projetarPontoNaRota,
+    deslocarPontoMetros,
+    criarCorredorVisaoCamera,
+    calcularVelocidadeRealGPS,
     formatarDistanciaCurta,
     formatarDuracao,
     formatarHoraChegada,

@@ -188,24 +188,163 @@
     };
   }
 
-  // Constrói corredor GeoJSON da câmera atrás do carro até a pista à frente para afastar/achatar prédios que tampam o carro/rua
-  function criarCorredorVisaoCamera(pos, bearingGraus, coordsRota) {
+  // Constrói raio estreito estritamente ENTRE a lente da câmera e o carro (nunca na frente nem nos lados da pista)
+  // para tornar transparente SOMENTE o prédio que ficar exatamente entre a câmera e o carro tampando a visão
+  function criarRaioOclusaoCamera(pos, bearingGraus, camPos) {
     if (!pos || !numeroValido(pos.lat) || !numeroValido(pos.lon)) return null;
     const brg = Number.isFinite(bearingGraus) ? bearingGraus : 0;
-    const atras = deslocarPontoMetros(pos, (brg + 180) % 360, 68);
-    const meioAtras = deslocarPontoMetros(pos, (brg + 180) % 360, 32);
-    const frente1 = deslocarPontoMetros(pos, brg, 36);
-    const frente2 = deslocarPontoMetros(pos, brg, 78);
-    const linha = [
-      [atras.lon, atras.lat],
-      [meioAtras.lon, meioAtras.lat],
-      [Number(pos.lon), Number(pos.lat)],
-      [frente1.lon, frente1.lat],
-      [frente2.lon, frente2.lat]
-    ];
+    const brgAtras = (brg + 180) % 360;
+    const pPerto = deslocarPontoMetros(pos, brgAtras, 6);
+
+    let pFim = null;
+    if (camPos && numeroValido(camPos.lat) && numeroValido(camPos.lon)) {
+      const distCam = haversineMetros(pos, camPos);
+      if (Number.isFinite(distCam) && distCam >= 14 && distCam <= 420) {
+        const brgCam = calcularBearing(pos, camPos);
+        // Estende 16m atrás da lente da câmera caso a própria lente entre na fachada de um prédio alto
+        pFim = deslocarPontoMetros(camPos, brgCam, 16);
+      }
+    }
+    if (!pFim) {
+      pFim = deslocarPontoMetros(pos, brgAtras, 150);
+    }
+    const pMeio = {
+      lat: (pPerto.lat + pFim.lat) / 2,
+      lon: (pPerto.lon + pFim.lon) / 2
+    };
     return {
       type: 'LineString',
-      coordinates: linha
+      coordinates: [
+        [pPerto.lon, pPerto.lat],
+        [pMeio.lon, pMeio.lat],
+        [pFim.lon, pFim.lat]
+      ]
+    };
+  }
+
+  // Alias de compatibilidade apontando para o raio estreito atrás do carro
+  function criarCorredorVisaoCamera(pos, bearingGraus, camPos) {
+    return criarRaioOclusaoCamera(pos, bearingGraus, camPos);
+  }
+
+  // Passo suave contínuo para unificar movimento do carro 3D e da câmera (60fps fluido sem trancos ou pulos)
+  function avancarEstadoSuave(atual, alvo, dtSegundos) {
+    if (!alvo) return { ...(atual || {}), settled: true };
+    if (!atual) return { ...alvo, settled: true };
+    const dt = clamp(Number.isFinite(dtSegundos) ? dtSegundos : 0.016, 0.004, 0.055);
+    const fPos = 1 - Math.exp(-3.8 * dt);
+    const fAng = 1 - Math.exp(-5.0 * dt);
+    const fCam = 1 - Math.exp(-3.0 * dt);
+
+    const dLat = Number(alvo.lat) - Number(atual.lat);
+    const dLon = Number(alvo.lon) - Number(atual.lon);
+    const distGraus = Math.hypot(dLat, dLon);
+    // Salto muito grande (> ~150m): posiciona imediatamente sem atravessar o mapa inteiro
+    if (distGraus > 0.0015) {
+      return {
+        lat: Number(alvo.lat),
+        lon: Number(alvo.lon),
+        heading: ((Number(alvo.heading) || 0) % 360 + 360) % 360,
+        zoom: Number(alvo.zoom),
+        pitch: Number(alvo.pitch),
+        settled: true
+      };
+    }
+
+    const proxLat = distGraus < 3e-6 ? Number(alvo.lat) : Number(atual.lat) + dLat * fPos;
+    const proxLon = distGraus < 3e-6 ? Number(alvo.lon) : Number(atual.lon) + dLon * fPos;
+
+    const angAtual = ((Number(atual.heading) || 0) % 360 + 360) % 360;
+    const angAlvo = ((Number(alvo.heading) || 0) % 360 + 360) % 360;
+    const angDiff = Math.abs((((angAlvo - angAtual) + 540) % 360) - 180);
+    const proxHeading = angDiff < 0.25 ? angAlvo : interpolarAnguloGraus(angAtual, angAlvo, fAng);
+
+    const dZoom = Number(alvo.zoom) - Number(atual.zoom);
+    const proxZoom = Math.abs(dZoom) < 0.006 ? Number(alvo.zoom) : Number(atual.zoom) + dZoom * fCam;
+
+    const dPitch = Number(alvo.pitch) - Number(atual.pitch);
+    const proxPitch = Math.abs(dPitch) < 0.06 ? Number(alvo.pitch) : Number(atual.pitch) + dPitch * fCam;
+
+    const settled = Math.hypot(Number(alvo.lat) - proxLat, Number(alvo.lon) - proxLon) < 3e-6
+      && Math.abs((((angAlvo - proxHeading) + 540) % 360) - 180) < 0.25
+      && Math.abs(Number(alvo.zoom) - proxZoom) < 0.006
+      && Math.abs(Number(alvo.pitch) - proxPitch) < 0.06;
+
+    return {
+      lat: proxLat,
+      lon: proxLon,
+      heading: proxHeading,
+      zoom: proxZoom,
+      pitch: proxPitch,
+      settled
+    };
+  }
+
+  // Calcula duração ideal do ease linear da câmera com base no intervalo real entre leituras GPS (evita frear e pular)
+  function calcularDuracaoCameraSuave(dtSegundos, distMetros) {
+    if (Number.isFinite(distMetros) && distMetros > 160) return 450;
+    if (Number.isFinite(dtSegundos) && dtSegundos >= 0.3 && dtSegundos <= 4.0) {
+      return Math.round(clamp(dtSegundos * 1080, 650, 1450));
+    }
+    return 1050;
+  }
+
+  // Converte polígonos reais de way["building"] do Overpass/OSM em FeatureCollection GeoJSON para preencher áreas com cobertura parcial de tiles
+  function extrairPrediosOSMParaGeoJSON(elements, maxPredios) {
+    const limite = maxPredios || 180;
+    const features = [];
+    const lista = Array.isArray(elements) ? elements : [];
+    for (const el of lista) {
+      if (features.length >= limite) break;
+      if (!el || el.type !== 'way' || !el.tags || !el.tags.building || !Array.isArray(el.geometry) || el.geometry.length < 4) continue;
+      const ring = [];
+      for (const pt of el.geometry) {
+        if (numeroValido(pt.lon) && numeroValido(pt.lat)) {
+          ring.push([Number(pt.lon), Number(pt.lat)]);
+        }
+      }
+      if (ring.length < 4) continue;
+      const first = ring[0];
+      const last = ring[ring.length - 1];
+      if (first[0] !== last[0] || first[1] !== last[1]) {
+        ring.push([first[0], first[1]]);
+      }
+      if (ring.length < 4) continue;
+
+      const t = el.tags;
+      const alturaTag = parseFloat(String(t.height || '').replace(',', '.'));
+      const andaresTag = parseFloat(String(t['building:levels'] || '').replace(',', '.'));
+      let altura = 7.2;
+      if (Number.isFinite(alturaTag) && alturaTag >= 2.5 && alturaTag <= 350) {
+        altura = alturaTag;
+      } else if (Number.isFinite(andaresTag) && andaresTag >= 1 && andaresTag <= 100) {
+        altura = andaresTag * 3.3;
+      } else if (/^(house|detached|residential|bungalow|shed|garage|hut)$/i.test(String(t.building))) {
+        altura = 5.4;
+      } else if (/^(apartments|commercial|office|hotel|hospital|retail)$/i.test(String(t.building))) {
+        altura = 12.5;
+      }
+
+      const props = {
+        render_height: Number(altura.toFixed(1)),
+        render_min_height: 0
+      };
+      const cor = t['building:colour'] || t.colour || '';
+      if (/^#[0-9a-f]{3,6}$/i.test(String(cor).trim())) {
+        props.colour = String(cor).trim();
+      }
+      features.push({
+        type: 'Feature',
+        properties: props,
+        geometry: {
+          type: 'Polygon',
+          coordinates: [ring]
+        }
+      });
+    }
+    return {
+      type: 'FeatureCollection',
+      features
     };
   }
 
@@ -677,7 +816,11 @@
     distanciaParaRotaMetros,
     projetarPontoNaRota,
     deslocarPontoMetros,
+    criarRaioOclusaoCamera,
     criarCorredorVisaoCamera,
+    avancarEstadoSuave,
+    calcularDuracaoCameraSuave,
+    extrairPrediosOSMParaGeoJSON,
     calcularVelocidadeRealGPS,
     formatarDistanciaCurta,
     formatarDuracao,

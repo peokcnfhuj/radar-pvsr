@@ -48,9 +48,20 @@
     timerRetryRota: null,
     mapGL: null,
     mapLeaf: null,
-    camadasPrediosGL: [],
+    camadasPrediosGL: [], // [{ mainId, ghostId, baseFilter }]
+    corPrediosExpr: null,
     alturaPrediosBaseExpr: null,
-    ultimoCorredorMs: 0,
+    oclusaoAtiva: false,
+    ultimaOclusaoPos: null,
+    ultimaOclusaoBrg: 0,
+    ultimaOclusaoMs: 0,
+    prediosLocalPos: null,
+    prediosLocalSeq: 0,
+    camSeguindoCarro: false,
+    ultimaCamPos: null,
+    paddingCacheH: 0,
+    ultimoPassoRenderIdx: -1,
+    ultimoPassosRotaSeq: -1,
     cena3D: null, // controlador da camada custom Three.js no MapLibre
     usandoCarro3D: false,
     markerUsuarioGL: null, // fallback caso Three.js não carregue
@@ -314,6 +325,7 @@
       const abrir = lista.hidden;
       lista.hidden = !abrir;
       $('gpsBtnPassos').setAttribute('aria-expanded', abrir ? 'true' : 'false');
+      if (abrir) renderListaPassos(true);
     };
     $('gpsBtnCopiar').onclick = () => {
       if (!estado.destino) return;
@@ -729,6 +741,7 @@
       .makeTranslation(originMerc.x, originMerc.y, originMerc.z)
       .scale(new THREE.Vector3(meterScale, meterScale, meterScale))
       .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+    const tmpMat = new THREE.Matrix4();
 
     let renderer = null;
     let disposed = false;
@@ -750,41 +763,64 @@
       render(gl, matrix) {
         if (disposed || !renderer) return;
 
-        // Interpolação suave independente da taxa de quadros (suave em 60fps e rápida em GPUs lentas)
-        const agora = performance.now();
-        const dt = ultimoRenderMs ? Math.min(0.45, Math.max(0.012, (agora - ultimoRenderMs) / 1000)) : 0.05;
-        ultimoRenderMs = agora;
-        const fatorPos = 1 - Math.exp(-8.5 * dt);
-        const fatorAng = 1 - Math.exp(-9.0 * dt);
+        // No modo direção seguindo a câmera, trava o carro 3D no EXATO centro/rumo nativo do frame do MapLibre
+        // (uníssono perfeito em 60fps sem dois loops competindo e sem travar GPU de celular!)
+        let carLat = posVisual.lat;
+        let carLon = posVisual.lon;
+        let carHead = posVisual.heading;
+        let precisaProximoFrame = false;
 
-        const dLat = posAlvo.lat - posVisual.lat;
-        const dLon = posAlvo.lon - posVisual.lon;
-        const distGraus = Math.hypot(dLat, dLon);
-        if (distGraus > 0.005 || distGraus < 5e-6) {
-          posVisual.lat = posAlvo.lat;
-          posVisual.lon = posAlvo.lon;
+        if (estado.dirigindo && estado.seguirCamera && estado.camSeguindoCarro && map.getCenter) {
+          const c = map.getCenter();
+          carLat = c.lat;
+          carLon = c.lng;
+          carHead = ((map.getBearing() % 360) + 360) % 360;
+          posVisual.lat = carLat;
+          posVisual.lon = carLon;
+          posVisual.heading = carHead;
         } else {
-          posVisual.lat += dLat * fatorPos;
-          posVisual.lon += dLon * fatorPos;
-        }
-        const angRestanteAntes = Math.abs((((posAlvo.heading - posVisual.heading) + 540) % 360) - 180);
-        if (distGraus > 0.005 || angRestanteAntes < 1.2) {
-          posVisual.heading = posAlvo.heading;
-        } else {
-          posVisual.heading = G.interpolarAnguloGraus(posVisual.heading, posAlvo.heading, fatorAng);
+          const agora = performance.now();
+          const dt = ultimoRenderMs ? Math.min(0.45, Math.max(0.012, (agora - ultimoRenderMs) / 1000)) : 0.05;
+          ultimoRenderMs = agora;
+          const fatorPos = 1 - Math.exp(-8.5 * dt);
+          const fatorAng = 1 - Math.exp(-9.0 * dt);
+
+          const dLat = posAlvo.lat - posVisual.lat;
+          const dLon = posAlvo.lon - posVisual.lon;
+          const distGraus = Math.hypot(dLat, dLon);
+          if (distGraus > 0.005 || distGraus < 5e-6) {
+            posVisual.lat = posAlvo.lat;
+            posVisual.lon = posAlvo.lon;
+          } else {
+            posVisual.lat += dLat * fatorPos;
+            posVisual.lon += dLon * fatorPos;
+          }
+          const angRestanteAntes = Math.abs((((posAlvo.heading - posVisual.heading) + 540) % 360) - 180);
+          if (distGraus > 0.005 || angRestanteAntes < 1.2) {
+            posVisual.heading = posAlvo.heading;
+          } else {
+            posVisual.heading = G.interpolarAnguloGraus(posVisual.heading, posAlvo.heading, fatorAng);
+          }
+          carLat = posVisual.lat;
+          carLon = posVisual.lon;
+          carHead = posVisual.heading;
+
+          const distApos = Math.hypot(posAlvo.lat - posVisual.lat, posAlvo.lon - posVisual.lon);
+          const angRestante = Math.abs((((posAlvo.heading - posVisual.heading) + 540) % 360) - 180);
+          precisaProximoFrame = distApos > 5e-6 || angRestante > 1.2;
         }
 
-        const locCarro = lngLatParaLocalMetros(posVisual.lon, posVisual.lat);
+        const locCarro = lngLatParaLocalMetros(carLon, carLat);
         carroGrupo.position.set(locCarro.x, 0.16, locCarro.z);
-        carroGrupo.rotation.y = (posVisual.heading * Math.PI) / 180;
+        carroGrupo.rotation.y = (carHead * Math.PI) / 180;
 
         // Escala grande e imponente do carro dourado conforme zoom (sempre protagonista sobre a rota)
         const zoom = map.getZoom ? map.getZoom() : 18.8;
         const escalaCarro = Math.max(2.9, Math.min(6.4, Math.pow(2, 18.85 - zoom) * 3.15));
         carroGrupo.scale.setScalar(escalaCarro);
 
-        const m = new THREE.Matrix4().fromArray(matrix);
-        camera.projectionMatrix = m.multiply(baseTransform);
+        tmpMat.fromArray(matrix).multiply(baseTransform);
+        camera.projectionMatrix.copy(tmpMat);
         renderer.resetState();
         // 1) Semáforos e árvores 3D respeitam profundidade real dos prédios do MapLibre
         renderer.render(sceneAmbiente, camera);
@@ -792,10 +828,7 @@
         renderer.clearDepth();
         renderer.render(sceneCarro, camera);
 
-        // Continua suavizando apenas enquanto o carro ainda está deslizando até o alvo
-        const distApos = Math.hypot(posAlvo.lat - posVisual.lat, posAlvo.lon - posVisual.lon);
-        const angRestante = Math.abs((((posAlvo.heading - posVisual.heading) + 540) % 360) - 180);
-        if (distApos > 5e-6 || angRestante > 1.2) {
+        if (precisaProximoFrame) {
           map.triggerRepaint();
         }
       },
@@ -842,11 +875,18 @@
   }
 
   function destruirMapas() {
+    estado.camSeguindoCarro = false;
+    estado.ultimaCamPos = null;
     estado.cena3D = null;
     estado.usandoCarro3D = false;
     estado.camadasPrediosGL = [];
+    estado.corPrediosExpr = null;
     estado.alturaPrediosBaseExpr = null;
-    estado.ultimoCorredorMs = 0;
+    estado.oclusaoAtiva = false;
+    estado.ultimaOclusaoPos = null;
+    estado.ultimaOclusaoMs = 0;
+    estado.prediosLocalPos = null;
+    estado.prediosLocalSeq++;
     try { if (estado.mapGL) { estado.mapGL.remove(); estado.mapGL = null; } } catch (e) { estado.mapGL = null; }
     try {
       if (estado.mapLeaf) {
@@ -869,30 +909,30 @@
     }
   }
 
-  /* ===== Estilização 3D imersiva do MapLibre: luz, céu/horizonte, prédios com volume e ruas com faixas ===== */
+  /* ===== Estilização 3D imersiva do MapLibre: cores vivas de cidade real, prédios cheios nos dois lados e ruas com faixas ===== */
   function aprimorarEstilo3D(map) {
     try {
-      // 1) Iluminação direcional de dia para diferenciar paredes e telhados com profundidade real
+      // 1) Iluminação direcional diurna forte para dar sombra arquitetônica nítida nas paredes e telhados 3D
       if (typeof map.setLight === 'function') {
         map.setLight({
           anchor: 'viewport',
-          color: '#fff9ef',
-          intensity: 0.62,
-          position: [1.4, 215, 36]
+          color: '#ffffff',
+          intensity: 0.78,
+          position: [1.5, 200, 32]
         });
       }
     } catch (e) {}
 
     try {
-      // 2) Céu suave no horizonte em câmera inclinada (suportado no MapLibre 4.7+)
+      // 2) Céu azul vivo com horizonte limpo igual às referências de navegação 3D
       if (typeof map.setSky === 'function') {
         map.setSky({
-          'sky-color': '#93c5fd',
-          'sky-horizon-blend': 0.52,
-          'horizon-color': '#edf5ff',
-          'horizon-fog-blend': 0.58,
-          'fog-color': '#e8eff7',
-          'fog-ground-blend': 0.4
+          'sky-color': '#5fa4fa',
+          'sky-horizon-blend': 0.48,
+          'horizon-color': '#dbeafe',
+          'horizon-fog-blend': 0.42,
+          'fog-color': '#dce7f5',
+          'fog-ground-blend': 0.22
         });
       }
     } catch (e) {}
@@ -903,144 +943,268 @@
       const layers = style.layers || [];
       const fonteVetorial = Object.keys(style.sources).find(k => style.sources[k].type === 'vector');
       const camadaRotulo = layers.find(l => l.type === 'symbol' && l.layout && l.layout['text-field']);
-      const corPrediosExpressao = [
-        'case',
-        ['==', ['slice', ['to-string', ['coalesce', ['get', 'colour'], '']], 0, 1], '#'], ['get', 'colour'],
-        ['==', ['slice', ['to-string', ['coalesce', ['get', 'building:colour'], '']], 0, 1], '#'], ['get', 'building:colour'],
+      const alturaPrediosExpressao = [
+        'max', 4.5,
         [
-          'interpolate', ['linear'],
-          ['to-number', ['coalesce', ['get', 'render_height'], ['get', 'height'], 8], 8],
-          0, '#f5f7fa',
-          14, '#e2e9f2',
-          32, '#cad7e6',
-          70, '#aebfd6'
+          'case',
+          ['all', ['has', 'render_height'], ['>', ['to-number', ['coalesce', ['get', 'render_height'], 0]], 0]],
+          ['to-number', ['coalesce', ['get', 'render_height'], 7.2]],
+          ['all', ['has', 'height'], ['>', ['to-number', ['coalesce', ['get', 'height'], 0]], 0]],
+          ['to-number', ['coalesce', ['get', 'height'], 7.2]],
+          ['all', ['has', 'building:levels'], ['>', ['to-number', ['coalesce', ['get', 'building:levels'], 0]], 0]],
+          ['*', ['to-number', ['coalesce', ['get', 'building:levels'], 2]], 3.3],
+          7.2
         ]
       ];
-      const alturaPrediosExpressao = [
-        'max', 3.5,
-        ['to-number', ['coalesce', ['get', 'render_height'], ['get', 'height'], ['*', ['to-number', ['get', 'building:levels'], 2], 3.3], 7.5], 7.5]
+      const corPrediosExpressao = [
+        'interpolate', ['linear'],
+        alturaPrediosExpressao,
+        4.5, '#f5f8fc',
+        12, '#e4edf7',
+        26, '#cfddef',
+        55, '#b6cae2',
+        100, '#9cb6d6'
       ];
+      const basePrediosExpressao = [
+        'case',
+        ['has', 'render_min_height'], ['to-number', ['coalesce', ['get', 'render_min_height'], 0]],
+        0
+      ];
+      estado.corPrediosExpr = corPrediosExpressao;
+      estado.alturaPrediosBaseExpr = alturaPrediosExpressao;
 
-      // 3) Enriquecer parques/áreas verdes reais e limpar ícones ruidosos de POI (estacionamentos/lojas) na visão de direção
+      // 3) Paleta viva de cidade diurna (padrão das referências): chão urbano azul-acinzentado contrastado, parques verde-menta vivos e água azul
       for (const l of layers) {
-        if (l.type === 'fill' && /park|wood|forest|grass|green/i.test(l.id)) {
-          try { map.setPaintProperty(l.id, 'fill-color', '#bce6b8'); } catch (e) {}
-        }
-        if (l.type === 'symbol' && /^poi/i.test(l.id) && !/park|transit|rail|metro|station/i.test(l.id)) {
+        if (l.type === 'background') {
+          try { map.setPaintProperty(l.id, 'background-color', '#d7e3f0'); } catch (e) {}
+        } else if (l.type === 'fill' && /park/i.test(l.id)) {
+          try {
+            map.setPaintProperty(l.id, 'fill-color', '#86e29c');
+            map.setPaintProperty(l.id, 'fill-opacity', 0.96);
+            map.setPaintProperty(l.id, 'fill-outline-color', '#5ec878');
+          } catch (e) {}
+        } else if (l.type === 'fill' && /wood|forest/i.test(l.id)) {
+          try {
+            map.setPaintProperty(l.id, 'fill-color', '#6bd484');
+            map.setPaintProperty(l.id, 'fill-opacity', 0.96);
+          } catch (e) {}
+        } else if (l.type === 'fill' && /grass|green|pitch|cemetery|meadow/i.test(l.id)) {
+          try {
+            map.setPaintProperty(l.id, 'fill-color', '#9ee9ae');
+            map.setPaintProperty(l.id, 'fill-opacity', 0.94);
+          } catch (e) {}
+        } else if (l.type === 'fill' && /^water$/i.test(l.id)) {
+          try { map.setPaintProperty(l.id, 'fill-color', '#62b8fb'); } catch (e) {}
+        } else if (l.type === 'line' && /waterway/i.test(l.id)) {
+          try { map.setPaintProperty(l.id, 'line-color', '#62b8fb'); } catch (e) {}
+        } else if (l.type === 'fill' && /landuse_hospital|landuse_school|landuse-hospital|landuse-school/i.test(l.id)) {
+          try { map.setPaintProperty(l.id, 'fill-color', '#c9d9eb'); } catch (e) {}
+        } else if (l.type === 'fill' && /^building(-top)?$/i.test(l.id)) {
+          try {
+            map.setLayerZoomRange(l.id, 12, 13.5);
+            map.setPaintProperty(l.id, 'fill-color', '#c2d2e4');
+            map.setPaintProperty(l.id, 'fill-outline-color', '#9cb2ca');
+          } catch (e) {}
+        } else if (l.type === 'symbol' && /^poi/i.test(l.id) && !/park|transit|rail|metro|station/i.test(l.id)) {
           try { map.setLayoutProperty(l.id, 'visibility', 'none'); } catch (e) {}
         }
       }
 
-      // 4) Prédios 3D: aplica volume com transparência elegante (0.72) e registra camadas para abrir corredor livre na direção
+      // 3b) Quarteirões urbanos em zoom alto (evita chão branco lavado em bairros/avenidas no zoom 15..20)
+      if (fonteVetorial && !map.getLayer('radar-quarteiroes-urbanos')) {
+        const camadaPark = layers.find(l => l.id === 'park');
+        try {
+          map.addLayer({
+            id: 'radar-quarteiroes-urbanos',
+            type: 'fill',
+            source: fonteVetorial,
+            'source-layer': 'landuse',
+            minzoom: 12,
+            filter: ['in', ['get', 'class'], ['literal', ['residential', 'commercial', 'retail', 'industrial', 'suburb', 'neighbourhood']]],
+            paint: {
+              'fill-color': [
+                'match', ['get', 'class'],
+                'commercial', '#c4d4e6',
+                'retail', '#c4d4e6',
+                'industrial', '#c2d0e1',
+                '#cbd9e9'
+              ],
+              'fill-opacity': 0.86
+            }
+          }, camadaPark ? camadaPark.id : undefined);
+        } catch (e) {}
+      }
+
+      // 4) Prédios e casas 3D cheios nos dois lados da rota e perto do carro (sólidos 0.95) + camada gêmea de transparência SÓ pro prédio que tampar a câmera
       const extrusoes = layers.filter(l => l.type === 'fill-extrusion');
-      estado.alturaPrediosBaseExpr = alturaPrediosExpressao;
       estado.camadasPrediosGL = [];
+      const filtroNunca = ['==', ['get', '__radar_none__'], 1];
+
+      const registrarParPredios = (mainId, sourceId, sourceLayer, baseFilter, beforeId) => {
+        const ghostId = `${mainId}-occluder`;
+        if (!map.getLayer(ghostId)) {
+          const def = {
+            id: ghostId,
+            source: sourceId,
+            type: 'fill-extrusion',
+            minzoom: 13,
+            filter: filtroNunca,
+            paint: {
+              'fill-extrusion-color': corPrediosExpressao,
+              'fill-extrusion-height': alturaPrediosExpressao,
+              'fill-extrusion-base': basePrediosExpressao,
+              'fill-extrusion-opacity': 0.14,
+              'fill-extrusion-vertical-gradient': true
+            }
+          };
+          if (sourceLayer) def['source-layer'] = sourceLayer;
+          map.addLayer(def, beforeId);
+        }
+        estado.camadasPrediosGL.push({ mainId, ghostId, baseFilter });
+      };
+
       if (extrusoes.length) {
         for (const ext of extrusoes) {
           try {
+            const baseFilter = ['!', ['has', 'hide_3d']];
+            map.setLayerZoomRange(ext.id, 13, 24);
+            map.setFilter(ext.id, baseFilter);
             map.setPaintProperty(ext.id, 'fill-extrusion-color', corPrediosExpressao);
             map.setPaintProperty(ext.id, 'fill-extrusion-height', alturaPrediosExpressao);
-            map.setPaintProperty(ext.id, 'fill-extrusion-base', ['coalesce', ['get', 'render_min_height'], 0]);
-            map.setPaintProperty(ext.id, 'fill-extrusion-opacity', 0.72);
+            map.setPaintProperty(ext.id, 'fill-extrusion-base', basePrediosExpressao);
+            map.setPaintProperty(ext.id, 'fill-extrusion-opacity', 0.95);
             map.setPaintProperty(ext.id, 'fill-extrusion-vertical-gradient', true);
-            estado.camadasPrediosGL.push(ext.id);
+            registrarParPredios(ext.id, ext.source, ext['source-layer'], baseFilter, camadaRotulo ? camadaRotulo.id : undefined);
           } catch (e) {}
         }
       } else if (fonteVetorial) {
-        map.addLayer({
-          id: 'radar-3d-buildings',
-          source: fonteVetorial,
-          'source-layer': 'building',
-          type: 'fill-extrusion',
-          minzoom: 13.5,
-          paint: {
-            'fill-extrusion-color': corPrediosExpressao,
-            'fill-extrusion-height': alturaPrediosExpressao,
-            'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-            'fill-extrusion-opacity': 0.72,
-            'fill-extrusion-vertical-gradient': true
-          }
-        }, camadaRotulo ? camadaRotulo.id : undefined);
-        estado.camadasPrediosGL.push('radar-3d-buildings');
+        try {
+          const baseFilter = ['!', ['has', 'hide_3d']];
+          map.addLayer({
+            id: 'radar-3d-buildings',
+            source: fonteVetorial,
+            'source-layer': 'building',
+            type: 'fill-extrusion',
+            minzoom: 13,
+            filter: baseFilter,
+            paint: {
+              'fill-extrusion-color': corPrediosExpressao,
+              'fill-extrusion-height': alturaPrediosExpressao,
+              'fill-extrusion-base': basePrediosExpressao,
+              'fill-extrusion-opacity': 0.95,
+              'fill-extrusion-vertical-gradient': true
+            }
+          }, camadaRotulo ? camadaRotulo.id : undefined);
+          registrarParPredios('radar-3d-buildings', fonteVetorial, 'building', baseFilter, camadaRotulo ? camadaRotulo.id : undefined);
+        } catch (e) {}
       }
 
-      // 5) Ruas com asfalto legível, bordas e faixas tracejadas reais nas vias principais/arteriais
-      if (fonteVetorial) {
-        const camadaTransporte = layers.find(l => l['source-layer'] === 'transportation');
-        const camadaAntesPredios = (extrusoes[0] && extrusoes[0].id) || (map.getLayer('radar-3d-buildings') ? 'radar-3d-buildings' : (camadaRotulo && camadaRotulo.id));
-        if (camadaTransporte && !map.getLayer('radar-vias-asfalto')) {
-          const filtroArteriais = ['in', 'class', 'motorway', 'trunk', 'primary', 'secondary', 'tertiary'];
-          const filtroLocais = ['in', 'class', 'minor', 'service'];
-
+      // 4b) Camada suplementar prioritária para prédios reais do OSM quando os tiles vetoriais tiverem cobertura parcial ao redor do carro
+      try {
+        if (!map.getSource('radar-osm-buildings-src')) {
+          map.addSource('radar-osm-buildings-src', {
+            type: 'geojson',
+            data: { type: 'FeatureCollection', features: [] }
+          });
+          const baseLocal = ['==', ['geometry-type'], 'Polygon'];
+          const alturaLocal = ['*', alturaPrediosExpressao, 0.985];
           map.addLayer({
-            id: 'radar-vias-borda',
-            type: 'line',
-            source: fonteVetorial,
-            'source-layer': 'transportation',
-            minzoom: 14.0,
-            filter: ['in', 'class', 'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor'],
-            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            id: 'radar-osm-buildings-local',
+            source: 'radar-osm-buildings-src',
+            type: 'fill-extrusion',
+            minzoom: 13,
+            filter: baseLocal,
             paint: {
-              'line-color': '#ffffff',
-              'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 14.5, 6, 16.5, 16, 18.5, 36],
-              'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.0, 0, 15.0, 0.92]
+              'fill-extrusion-color': corPrediosExpressao,
+              'fill-extrusion-height': alturaLocal,
+              'fill-extrusion-base': basePrediosExpressao,
+              'fill-extrusion-opacity': 0.95,
+              'fill-extrusion-vertical-gradient': true
             }
-          }, camadaAntesPredios || undefined);
-
-          map.addLayer({
-            id: 'radar-vias-asfalto',
-            type: 'line',
-            source: fonteVetorial,
-            'source-layer': 'transportation',
-            minzoom: 14.0,
-            filter: filtroArteriais,
-            layout: { 'line-join': 'round', 'line-cap': 'round' },
-            paint: {
-              'line-color': [
-                'match', ['get', 'class'],
-                'motorway', '#5e6e84',
-                'trunk', '#64748b',
-                'primary', '#6e7e94',
-                'secondary', '#7d8ca1',
-                '#8d9bb0'
-              ],
-              'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 14.5, 5, 16.5, 14, 18.5, 32],
-              'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.0, 0, 15.0, 0.96]
-            }
-          }, camadaAntesPredios || undefined);
-
-          map.addLayer({
-            id: 'radar-vias-locais',
-            type: 'line',
-            source: fonteVetorial,
-            'source-layer': 'transportation',
-            minzoom: 15.0,
-            filter: filtroLocais,
-            layout: { 'line-join': 'round', 'line-cap': 'round' },
-            paint: {
-              'line-color': '#a6b3c4',
-              'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 15.0, 4.5, 17, 11, 18.5, 22],
-              'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.0, 0, 16.0, 0.9]
-            }
-          }, camadaAntesPredios || undefined);
-
-          map.addLayer({
-            id: 'radar-vias-faixas',
-            type: 'line',
-            source: fonteVetorial,
-            'source-layer': 'transportation',
-            minzoom: 14.8,
-            filter: filtroArteriais,
-            layout: { 'line-join': 'round', 'line-cap': 'butt' },
-            paint: {
-              'line-color': 'rgba(255,255,255,0.92)',
-              'line-width': ['interpolate', ['linear'], ['zoom'], 15, 1.0, 17, 2.0, 18.5, 3.0],
-              'line-dasharray': [2.2, 2.6],
-              'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.8, 0, 15.6, 0.92]
-            }
-          }, camadaAntesPredios || undefined);
+          }, camadaRotulo ? camadaRotulo.id : undefined);
+          registrarParPredios('radar-osm-buildings-local', 'radar-osm-buildings-src', null, baseLocal, camadaRotulo ? camadaRotulo.id : undefined);
         }
-      }
+      } catch (e) {}
+
+      // 5) Ruas com asfalto contrastado, bordas brancas nítidas e faixas tracejadas reais (padrão das referências)
+      try {
+        if (fonteVetorial) {
+          const camadaTransporte = layers.find(l => l['source-layer'] === 'transportation');
+          const camadaAntesPredios = (extrusoes[0] && extrusoes[0].id) || (map.getLayer('radar-3d-buildings') ? 'radar-3d-buildings' : (camadaRotulo && camadaRotulo.id));
+          if (camadaTransporte && !map.getLayer('radar-vias-asfalto')) {
+            const filtroArteriais = ['in', 'class', 'motorway', 'trunk', 'primary', 'secondary', 'tertiary'];
+            const filtroLocais = ['in', 'class', 'minor', 'service'];
+
+            map.addLayer({
+              id: 'radar-vias-borda',
+              type: 'line',
+              source: fonteVetorial,
+              'source-layer': 'transportation',
+              minzoom: 13.5,
+              filter: ['in', 'class', 'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor'],
+              layout: { 'line-join': 'round', 'line-cap': 'round' },
+              paint: {
+                'line-color': '#ffffff',
+                'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 14.0, 5.5, 16.5, 17, 18.5, 38],
+                'line-opacity': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.4, 0.96]
+              }
+            }, camadaAntesPredios || undefined);
+
+            map.addLayer({
+              id: 'radar-vias-asfalto',
+              type: 'line',
+              source: fonteVetorial,
+              'source-layer': 'transportation',
+              minzoom: 13.5,
+              filter: filtroArteriais,
+              layout: { 'line-join': 'round', 'line-cap': 'round' },
+              paint: {
+                'line-color': [
+                  'match', ['get', 'class'],
+                  'motorway', '#586c86',
+                  'trunk', '#60748f',
+                  'primary', '#6a7e99',
+                  'secondary', '#778ba5',
+                  '#8397b0'
+                ],
+                'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 14.0, 4.5, 16.5, 14.5, 18.5, 33],
+                'line-opacity': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.4, 0.98]
+              }
+            }, camadaAntesPredios || undefined);
+
+            map.addLayer({
+              id: 'radar-vias-locais',
+              type: 'line',
+              source: fonteVetorial,
+              'source-layer': 'transportation',
+              minzoom: 13.8,
+              filter: filtroLocais,
+              layout: { 'line-join': 'round', 'line-cap': 'round' },
+              paint: {
+                'line-color': '#8ca0b8',
+                'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 14.2, 3.8, 16.8, 11.5, 18.5, 23],
+                'line-opacity': ['interpolate', ['linear'], ['zoom'], 13.8, 0, 14.8, 0.95]
+              }
+            }, camadaAntesPredios || undefined);
+
+            map.addLayer({
+              id: 'radar-vias-faixas',
+              type: 'line',
+              source: fonteVetorial,
+              'source-layer': 'transportation',
+              minzoom: 14.2,
+              filter: filtroArteriais,
+              layout: { 'line-join': 'round', 'line-cap': 'butt' },
+              paint: {
+                'line-color': '#ffffff',
+                'line-width': ['interpolate', ['linear'], ['zoom'], 14.5, 1.0, 17, 2.1, 18.5, 3.2],
+                'line-dasharray': [2.2, 2.6],
+                'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.2, 0, 15.0, 0.95]
+              }
+            }, camadaAntesPredios || undefined);
+          }
+        }
+      } catch (e) {}
     } catch (e) {}
   }
 
@@ -1050,7 +1214,7 @@
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [] }
     });
-    // Desenha a rota destacada SOBRE o asfalto/faixas e ABAIXO dos prédios 3D e do carro 3D
+    // Desenha a rota azul destacada SOBRE o asfalto/faixas e ABAIXO dos prédios 3D e do carro 3D
     const layers = (map.getStyle && map.getStyle() && map.getStyle().layers) || [];
     const primeiraExtrusao = layers.find(l => l.type === 'fill-extrusion');
     const camadaAntes = (primeiraExtrusao && primeiraExtrusao.id)
@@ -1061,9 +1225,9 @@
       source: 'radar-rota',
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        'line-color': '#0b2f7a',
-        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 10, 16, 18, 18.5, 28],
-        'line-opacity': 0.94
+        'line-color': '#0b328a',
+        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 10, 16, 18, 18.5, 29],
+        'line-opacity': 0.96
       }
     }, camadaAntes);
     map.addLayer({
@@ -1072,9 +1236,9 @@
       source: 'radar-rota',
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        'line-color': '#2563eb',
-        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 7, 16, 13, 18.5, 21],
-        'line-opacity': 0.98
+        'line-color': '#1d63ff',
+        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 7, 16, 13, 18.5, 22],
+        'line-opacity': 0.99
       }
     }, camadaAntes);
     map.addLayer({
@@ -1083,44 +1247,188 @@
       source: 'radar-rota',
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        'line-color': '#93c5fd',
-        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 2.5, 16, 4.5, 18.5, 7],
-        'line-opacity': 0.9
+        'line-color': '#7dd3fc',
+        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 2.5, 16, 4.5, 18.5, 7.5],
+        'line-opacity': 0.92
       }
     }, camadaAntes);
   }
 
-  // Abre um corredor visual livre entre a câmera, o carro e a pista à frente:
-  // prédios dentro de 30m da linha de visão ficam planos/ocultos e sobem suavemente até altura real a 64m
-  function atualizarCorredorPredios3D(pos, bearing, forcar) {
-    if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.camadasPrediosGL.length || !estado.alturaPrediosBaseExpr) return;
-    if (!pos || !G.criarCorredorVisaoCamera) return;
+  // Transparência cirúrgica SOMENTE no prédio que ficar literalmente entre a câmera e o carro tampando a visão.
+  // Todos os prédios/casas dos dois lados da rota e à frente ficam 100% sólidos em altura total, e sem lag de setPaintProperty!
+  function atualizarOclusaoPredioCamera(pos, bearing, forcar) {
+    if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.camadasPrediosGL.length) return;
+    if (!pos || !G.criarRaioOclusaoCamera) return;
     const agora = Date.now();
-    if (!forcar && agora - estado.ultimoCorredorMs < 350) return;
-    estado.ultimoCorredorMs = agora;
+    if (!forcar && agora - estado.ultimaOclusaoMs < 800) return;
+    estado.ultimaOclusaoMs = agora;
 
-    const corredor = G.criarCorredorVisaoCamera(pos, bearing, estado.rota && estado.rota.coords);
-    if (!corredor) return;
+    const map = estado.mapGL;
+    const canvas = map.getCanvas && map.getCanvas();
+    if (!canvas || !canvas.clientHeight) return;
 
-    const alturaComCorredor = [
-      '*',
-      estado.alturaPrediosBaseExpr,
-      ['interpolate', ['linear'], ['distance', corredor], 28, 0, 44, 0.22, 66, 1]
-    ];
-    const opacidadeAlvo = estado.dirigindo ? 0.68 : 0.78;
-    for (const id of estado.camadasPrediosGL) {
+    // Sondagem leve ao longo do eixo central da lente da câmera até o carro (e logo acima dele se um prédio estiver colado na lente)
+    let bloqueando = false;
+    try {
+      const ptCarro = map.project([Number(pos.lon), Number(pos.lat)]);
+      const h = canvas.clientHeight;
+      const w = canvas.clientWidth;
+      if (ptCarro && Number.isFinite(ptCarro.x) && Number.isFinite(ptCarro.y) && ptCarro.x >= 0 && ptCarro.x <= w) {
+        const yAcima = Math.max(24, ptCarro.y - 36);
+        const yCarro = Math.min(h - 24, Math.max(24, ptCarro.y));
+        const yMeio = Math.min(h - 20, yCarro + (h - yCarro) * 0.45);
+        const yBase = Math.max(yMeio, h - 26);
+        const camadasConsulta = [];
+        for (const par of estado.camadasPrediosGL) {
+          if (map.getLayer(par.mainId)) camadasConsulta.push(par.mainId);
+          if (map.getLayer(par.ghostId)) camadasConsulta.push(par.ghostId);
+        }
+        if (camadasConsulta.length) {
+          for (const yP of [yAcima, yCarro, yMeio, yBase]) {
+            const feats = map.queryRenderedFeatures(
+              [[ptCarro.x - 6, yP - 6], [ptCarro.x + 6, yP + 6]],
+              { layers: camadasConsulta }
+            );
+            if (feats && feats.some(f => {
+              const p = f.properties || {};
+              const alt = Number(p.render_height ?? p.height ?? 10);
+              return !Number.isFinite(alt) || alt >= 7;
+            })) {
+              bloqueando = true;
+              break;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+
+    const filtroNunca = ['==', ['get', '__radar_none__'], 1];
+    if (!bloqueando) {
+      if (!estado.oclusaoAtiva) return; // Zero chamadas de filtro na direção normal = 60fps puro!
+      for (const par of estado.camadasPrediosGL) {
+        try {
+          if (map.getLayer(par.mainId)) map.setFilter(par.mainId, par.baseFilter);
+          if (map.getLayer(par.ghostId)) map.setFilter(par.ghostId, filtroNunca);
+        } catch (e) {}
+      }
+      estado.oclusaoAtiva = false;
+      estado.ultimaOclusaoPos = null;
+      return;
+    }
+
+    // Só atualiza o filtro do raio estreito se acabou de entrar ou se o carro deslocou > 8m / girou > 8°
+    if (estado.oclusaoAtiva && estado.ultimaOclusaoPos) {
+      const distM = G.haversineMetros(estado.ultimaOclusaoPos, pos);
+      const dAng = Math.abs((((bearing - estado.ultimaOclusaoBrg) + 540) % 360) - 180);
+      if (!forcar && distM < 8 && dAng < 8) return;
+    }
+
+    // Posição real da lente da câmera 3D no MapLibre para o raio cobrir exatamente da câmera até o carro
+    let camPos = null;
+    try {
+      if (typeof map.getFreeCameraOptions === 'function') {
+        const opt = map.getFreeCameraOptions();
+        const ll = opt && opt.position && opt.position.toLngLat && opt.position.toLngLat();
+        if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lng)) {
+          camPos = { lat: ll.lat, lon: ll.lng };
+        }
+      }
+    } catch (e) {}
+
+    const raio = G.criarRaioOclusaoCamera(pos, bearing, camPos);
+    if (!raio) return;
+    for (const par of estado.camadasPrediosGL) {
       try {
-        if (!estado.mapGL.getLayer(id)) continue;
-        estado.mapGL.setPaintProperty(id, 'fill-extrusion-height', alturaComCorredor);
-        estado.mapGL.setPaintProperty(id, 'fill-extrusion-opacity', opacidadeAlvo);
+        if (map.getLayer(par.mainId)) {
+          map.setFilter(par.mainId, ['all', par.baseFilter, ['>=', ['distance', raio], 11]]);
+        }
+        if (map.getLayer(par.ghostId)) {
+          map.setFilter(par.ghostId, ['all', par.baseFilter, ['<', ['distance', raio], 11]]);
+        }
       } catch (e) {}
+    }
+    estado.oclusaoAtiva = true;
+    estado.ultimaOclusaoPos = { lat: Number(pos.lat), lon: Number(pos.lon) };
+    estado.ultimaOclusaoBrg = bearing;
+  }
+
+  // Prioridade de carregamento ao redor do carro: se os tiles vetoriais tiverem cobertura parcial de prédios perto da rota,
+  // busca polígonos REAIS de prédios/casas do OSM ao redor do carro sem travar a renderização
+  async function verificarECarregarPrediosLocais(pos) {
+    if (estado.modoMapa !== '3d' || !estado.mapGL || !pos || !G.extrairPrediosOSMParaGeoJSON) return;
+    if (estado.prediosLocalPos && G.haversineMetros(estado.prediosLocalPos, pos) < 300) return;
+    const agora = Date.now();
+    if (estado.prediosLocalTentativaMs && agora - estado.prediosLocalTentativaMs < 12000) return;
+
+    const map = estado.mapGL;
+    const srcLocal = map.getSource('radar-osm-buildings-src');
+    if (!srcLocal) return;
+
+    // Verifica se os tiles vetoriais já renderizaram boa densidade de prédios ao redor do carro
+    let qtdVetorial = 0;
+    try {
+      const camadasVet = estado.camadasPrediosGL
+        .map(p => p.mainId)
+        .filter(id => id !== 'radar-osm-buildings-local' && map.getLayer(id));
+      const canvas = map.getCanvas && map.getCanvas();
+      if (camadasVet.length && canvas) {
+        const w = canvas.clientWidth || 400;
+        const h = canvas.clientHeight || 600;
+        const feats = map.queryRenderedFeatures(
+          [[w * 0.12, h * 0.28], [w * 0.88, h * 0.92]],
+          { layers: camadasVet }
+        );
+        qtdVetorial = feats ? feats.length : 0;
+      }
+    } catch (e) {}
+
+    // Se a cobertura vetorial perto do carro já está cheia, não duplica nem gasta dados no celular
+    if (qtdVetorial >= 22) {
+      estado.prediosLocalPos = { lat: Number(pos.lat), lon: Number(pos.lon) };
+      return;
+    }
+
+    estado.prediosLocalTentativaMs = agora;
+    const seq = ++estado.prediosLocalSeq;
+    const lat = Number(pos.lat).toFixed(5);
+    const lon = Number(pos.lon).toFixed(5);
+    const q = `[out:json][timeout:6];way["building"](around:380,${lat},${lon});out body geom 220;`;
+
+    for (const url of OVERPASS_AMBIENTE) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5500);
+      try {
+        const r = await fetch(url, {
+          method: 'POST',
+          signal: ctrl.signal,
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: 'data=' + encodeURIComponent(q)
+        });
+        clearTimeout(timer);
+        if (!r.ok) continue;
+        const j = await r.json();
+        if (!estado.aberto || !estado.mapGL || seq !== estado.prediosLocalSeq) return;
+        const fc = G.extrairPrediosOSMParaGeoJSON(j && j.elements, 220);
+        if (fc && fc.features && fc.features.length) {
+          const s = estado.mapGL.getSource('radar-osm-buildings-src');
+          if (s) s.setData(fc);
+          estado.prediosLocalPos = { lat: Number(pos.lat), lon: Number(pos.lon) };
+        }
+        return;
+      } catch (e) {
+        clearTimeout(timer);
+      }
     }
   }
 
-  function calcularPaddingCamera(ratio) {
+  function atualizarCacheAlturaMapa() {
     const wrap = document.querySelector('.gpsMapaWrap');
-    const h = wrap ? wrap.clientHeight : 520;
-    return { top: Math.round(h * (ratio || 0.42)), bottom: 0, left: 0, right: 0 };
+    estado.paddingCacheH = wrap && wrap.clientHeight ? wrap.clientHeight : 520;
+  }
+
+  function calcularPaddingCamera(ratio) {
+    if (!estado.paddingCacheH) atualizarCacheAlturaMapa();
+    return { top: Math.round(estado.paddingCacheH * (ratio || 0.38)), bottom: 0, left: 0, right: 0 };
   }
 
   async function montarMapa3D() {
@@ -1135,16 +1443,27 @@
     if (!okLib || !window.maplibregl) return false;
 
     destruirMapas();
+    atualizarCacheAlturaMapa();
     const centro = estado.ultimaPos || estado.origemAtual || estado.destino || { lat: -23.5505, lon: -46.6333 };
 
     for (const estiloUrl of ESTILOS_3D) {
       if (seq !== estado.mapaSeq || !estado.aberto) return false;
       const ok = await new Promise(resolve => {
         let finalizado = false;
-        const concluir = v => { if (!finalizado) { finalizado = true; clearTimeout(t); resolve(v); } };
-        const t = setTimeout(() => concluir(false), 11000);
+        let map = null;
+        const concluir = v => {
+          if (finalizado) return;
+          finalizado = true;
+          clearTimeout(t);
+          if (!v && map) {
+            try { map.remove(); } catch (e) {}
+            map = null;
+          }
+          resolve(v);
+        };
+        const t = setTimeout(() => concluir(false), 12000);
         try {
-          const map = new window.maplibregl.Map({
+          map = new window.maplibregl.Map({
             container: 'gpsMapaCanvas',
             style: estiloUrl,
             center: [Number(centro.lon), Number(centro.lat)],
@@ -1153,19 +1472,36 @@
             maxPitch: 78,
             bearing: estado.headingAtual || 0,
             antialias: true,
+            pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+            maxTileCacheSize: 96,
+            refreshExpiredTiles: false,
+            fadeDuration: 120,
             attributionControl: false
           });
           map.addControl(new window.maplibregl.AttributionControl({ compact: true }), 'bottom-right');
           map.addControl(new window.maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+          // Evita avisos de ícones ausentes do sprite do OpenFreeMap e agiliza renderização dos símbolos
+          const pixelVazio = { width: 1, height: 1, data: new Uint8Array([0, 0, 0, 0]) };
+          map.on('styleimagemissing', ev => {
+            if (!ev || !ev.id) return;
+            try { if (!map.hasImage(ev.id)) map.addImage(ev.id, pixelVazio); } catch (e) {}
+          });
+          map.on('resize', atualizarCacheAlturaMapa);
+          map.on('moveend', () => {
+            if (!estado.aberto || !estado.dirigindo || !estado.seguirCamera) return;
+            const pRef = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual);
+            if (pRef) atualizarOclusaoPredioCamera(pRef, obterBearingAlinhado(pRef, estado.headingAtual), false);
+          });
           map.on('dragstart', () => {
+            estado.camSeguindoCarro = false;
             if (estado.dirigindo) {
               estado.seguirCamera = false;
               $('gpsBtnCentralizar').hidden = false;
             }
           });
-          map.on('load', () => {
+          const inicializarCena3D = () => {
+            if (finalizado) return;
             if (seq !== estado.mapaSeq || !estado.aberto) {
-              try { map.remove(); } catch (e) {}
               concluir(false);
               return;
             }
@@ -1184,14 +1520,21 @@
               bearing: estado.headingAtual || 0,
               padding: calcularPaddingCamera(0.32)
             });
-            atualizarCorredorPredios3D(centro, estado.headingAtual || 0, true);
+            map.once('idle', () => {
+              if (!estado.aberto || estado.mapGL !== map) return;
+              const pRef = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual) || centro;
+              atualizarOclusaoPredioCamera(pRef, estado.headingAtual || 0, true);
+              verificarECarregarPrediosLocais(pRef);
+            });
             concluir(true);
-          });
+          };
+          // style.load dispara assim que o JSON do estilo carrega (<1s), sem congelar esperando 50 tiles do horizonte
+          map.once('style.load', inicializarCena3D);
+          map.once('load', inicializarCena3D);
           map.on('error', ev => {
             // Só aborta se o próprio estilo falhou antes de carregar (ignora ícones/tiles individuais)
             const msg = String((ev && ev.error && ev.error.message) || '');
             if (!finalizado && /style|Failed to fetch|NetworkError/i.test(msg)) {
-              try { map.remove(); } catch (e) {}
               concluir(false);
             }
           });
@@ -1258,15 +1601,20 @@
           dirigindo: false
         });
         const brg = Number.isFinite(inicio.bearing) ? inicio.bearing : (estado.headingAtual || 0);
+        const zoomAlvo = Math.min(cam.zoom, 18.8);
         estado.mapGL.easeTo({
           center: [Number(inicio.lon), Number(inicio.lat)],
           bearing: brg,
           pitch: cam.pitch,
-          zoom: Math.min(cam.zoom, 18.8),
+          zoom: zoomAlvo,
           padding: calcularPaddingCamera(cam.lookAheadPaddingRatio),
-          duration: 850
+          duration: 600
         });
-        atualizarCorredorPredios3D(inicio, brg, true);
+        setTimeout(() => {
+          if (!estado.aberto || !estado.mapGL) return;
+          atualizarOclusaoPredioCamera(inicio, brg, true);
+          verificarECarregarPrediosLocais(inicio);
+        }, 680);
       }
     } else if (estado.modoMapa === '2d' && estado.mapLeaf && window.L) {
       if (estado.layerRotaLeaf) { try { estado.mapLeaf.removeLayer(estado.layerRotaLeaf); } catch (e) {} }
@@ -1372,7 +1720,7 @@
     }
   }
 
-  function atualizarCameraNavegacao(pos, bearing, forcar) {
+  function atualizarCameraNavegacao(pos, bearing, forcar, dtSegundos) {
     if (!pos || (!estado.seguirCamera && !forcar)) return;
     const posSnap = obterPosicaoNaVia(pos);
     const alvo = posSnap || pos;
@@ -1387,16 +1735,39 @@
     });
 
     if (estado.modoMapa === '3d' && estado.mapGL) {
-      estado.mapGL.easeTo({
-        center: [Number(alvo.lon), Number(alvo.lat)],
-        bearing: rumoAlvo,
-        pitch: cam.pitch,
-        zoom: cam.zoom,
-        padding: calcularPaddingCamera(cam.lookAheadPaddingRatio),
-        duration: forcar ? 700 : 850,
-        easing: t => 1 - Math.pow(1 - t, 3)
-      });
-      atualizarCorredorPredios3D(alvo, rumoAlvo, !!forcar);
+      const distM = estado.ultimaCamPos ? G.haversineMetros(estado.ultimaCamPos, alvo) : 0;
+      estado.ultimaCamPos = { lat: Number(alvo.lat), lon: Number(alvo.lon) };
+
+      if (estado.dirigindo && estado.seguirCamera) {
+        estado.camSeguindoCarro = true;
+        // Ease linear contínuo nativo do MapLibre: velocidade constante entre leituras GPS (zero trancos, zero freios)
+        const duracaoMs = forcar
+          ? 450
+          : (G.calcularDuracaoCameraSuave ? G.calcularDuracaoCameraSuave(dtSegundos, distM) : 1050);
+        estado.mapGL.easeTo({
+          center: [Number(alvo.lon), Number(alvo.lat)],
+          bearing: rumoAlvo,
+          pitch: cam.pitch,
+          zoom: cam.zoom,
+          padding: calcularPaddingCamera(cam.lookAheadPaddingRatio),
+          duration: duracaoMs,
+          easing: forcar ? (t => 1 - Math.pow(1 - t, 3)) : (t => t)
+        });
+        atualizarOclusaoPredioCamera(alvo, rumoAlvo, !!forcar);
+        verificarECarregarPrediosLocais(alvo);
+      } else {
+        estado.camSeguindoCarro = false;
+        estado.mapGL.easeTo({
+          center: [Number(alvo.lon), Number(alvo.lat)],
+          bearing: rumoAlvo,
+          pitch: cam.pitch,
+          zoom: cam.zoom,
+          padding: calcularPaddingCamera(cam.lookAheadPaddingRatio),
+          duration: 600,
+          easing: t => 1 - Math.pow(1 - t, 3)
+        });
+        atualizarOclusaoPredioCamera(alvo, rumoAlvo, !!forcar);
+      }
     } else if (estado.modoMapa === '2d' && estado.mapLeaf) {
       estado.mapLeaf.setView([Number(alvo.lat), Number(alvo.lon)], Math.round(cam.zoom), { animate: false });
     }
@@ -1538,9 +1909,14 @@
     throw new Error(ultimoErro);
   }
 
-  function renderListaPassos() {
+  function renderListaPassos(forcar) {
     const lista = $('gpsPassosLista');
     if (!lista) return;
+    // Evita reconstruir innerHTML durante a direção enquanto o painel de passos está oculto
+    if (!forcar && lista.hidden) return;
+    if (!forcar && estado.ultimoPassoRenderIdx === estado.passoAtualIdx && estado.ultimoPassosRotaSeq === estado.rotaSeq) return;
+    estado.ultimoPassoRenderIdx = estado.passoAtualIdx;
+    estado.ultimoPassosRotaSeq = estado.rotaSeq;
     const passos = (estado.rota && estado.rota.passos) || [];
     if (!passos.length) {
       lista.innerHTML = '<div class="gpsPassoItem">Nenhuma instrução passo a passo disponível ainda.</div>';
@@ -1723,7 +2099,7 @@
 
     atualizarHUDNavegacao(novaPos);
     if (estado.dirigindo) {
-      atualizarCameraNavegacao(novaPos, estado.headingAtual, false);
+      atualizarCameraNavegacao(novaPos, estado.headingAtual, false, dtSegundos);
       // Recálculo automático ao sair da rota (>40m) com intervalo mínimo de 12s
       const desvioM = G.distanciaParaRotaMetros(novaPos, estado.rota.coords);
       const agora = Date.now();
@@ -1800,8 +2176,9 @@
     iniciarWatchGPS();
 
     const pos = estado.ultimaPos || estado.origemAtual;
+    atualizarCacheAlturaMapa();
     if (pos) atualizarCameraNavegacao(pos, estado.headingAtual, true);
-    if (estado.mapGL) setTimeout(() => { try { estado.mapGL.resize(); } catch (e) {} }, 200);
+    if (estado.mapGL) setTimeout(() => { try { estado.mapGL.resize(); atualizarCacheAlturaMapa(); } catch (e) {} }, 200);
     if (estado.mapLeaf) setTimeout(() => { try { estado.mapLeaf.invalidateSize(); } catch (e) {} }, 200);
 
     const passo = estado.rota && estado.rota.passos[estado.passoAtualIdx];
@@ -1810,6 +2187,7 @@
 
   function pararDirecao() {
     estado.dirigindo = false;
+    estado.camSeguindoCarro = false;
     pararWatchGPS();
     liberarWakeLock();
     if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch (e) {} }
@@ -1823,7 +2201,7 @@
     try {
       if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen();
     } catch (e) {}
-    if (estado.mapGL) setTimeout(() => { try { estado.mapGL.resize(); } catch (e) {} }, 200);
+    if (estado.mapGL) setTimeout(() => { try { estado.mapGL.resize(); atualizarCacheAlturaMapa(); } catch (e) {} }, 200);
     if (estado.mapLeaf) setTimeout(() => { try { estado.mapLeaf.invalidateSize(); } catch (e) {} }, 200);
   }
 

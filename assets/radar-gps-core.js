@@ -111,6 +111,40 @@
     return menor;
   }
 
+  // Projeta a posição GPS no ponto mais próximo da rota (map-matching) para manter o carro 3D alinhado na pista
+  function projetarPontoNaRota(pos, coordsGeoJSON, maxDistM) {
+    const limite = maxDistM != null ? maxDistM : 35;
+    if (!pos || !Array.isArray(coordsGeoJSON) || coordsGeoJSON.length < 2) return null;
+    const lat0 = Number(pos.lat) * Math.PI / 180;
+    const kx = R_TERRA_M * Math.cos(lat0) * Math.PI / 180;
+    const ky = R_TERRA_M * Math.PI / 180;
+    let melhor = null;
+    let menorDist = limite;
+    for (let i = 0; i < coordsGeoJSON.length - 1; i++) {
+      const aLon = coordsGeoJSON[i][0], aLat = coordsGeoJSON[i][1];
+      const bLon = coordsGeoJSON[i + 1][0], bLat = coordsGeoJSON[i + 1][1];
+      const ax = (aLon - Number(pos.lon)) * kx;
+      const ay = (aLat - Number(pos.lat)) * ky;
+      const bx = (bLon - Number(pos.lon)) * kx;
+      const by = (bLat - Number(pos.lat)) * ky;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2));
+      const d = Math.hypot(ax + t * dx, ay + t * dy);
+      if (d < menorDist) {
+        menorDist = d;
+        melhor = {
+          lat: aLat + t * (bLat - aLat),
+          lon: aLon + t * (bLon - aLon),
+          bearing: calcularBearing({ lat: aLat, lon: aLon }, { lat: bLat, lon: bLon }),
+          distanciaM: d
+        };
+      }
+    }
+    return melhor;
+  }
+
   function formatarDistanciaCurta(metros) {
     if (!Number.isFinite(metros) || metros < 0) return '—';
     if (metros === 0) return '0 m';
@@ -312,18 +346,202 @@
     };
   }
 
-  // Zoom inteligente: aproxima em curva/manobra e baixa velocidade; afasta em reta e velocidade alta
-  function calcularZoomInteligente({ distanciaManobraM, velocidadeKmh, emCurva }) {
-    const v = Number.isFinite(velocidadeKmh) ? Math.max(0, velocidadeKmh) : 30;
-    const d = Number.isFinite(distanciaManobraM) ? Math.max(0, distanciaManobraM) : 250;
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
 
-    if (d <= 80) return emCurva ? 18.2 : 17.8;
-    if (d <= 180 && emCurva) return 17.6;
-    if (v <= 18) return 17.5;
-    if (v >= 80 && d > 400) return 15.4;
-    if (v >= 60 && d > 300) return 16.0;
-    if (d > 500 && !emCurva) return 16.3;
-    return 17.0;
+  function lerp(a, b, t) {
+    return a + (b - a) * clamp(t, 0, 1);
+  }
+
+  function interpolarAnguloGraus(atual, alvo, fator) {
+    const a = ((Number(atual) || 0) % 360 + 360) % 360;
+    const b = ((Number(alvo) || 0) % 360 + 360) % 360;
+    let diff = b - a;
+    if (diff > 180) diff -= 360;
+    if (diff < -180) diff += 360;
+    return (a + diff * clamp(fator, 0, 1) + 360) % 360;
+  }
+
+  // Câmera 3D inteligente por velocidade e proximidade de manobra (transição contínua, sem degraus)
+  function calcularCameraInteligente({ distanciaManobraM, velocidadeKmh, emCurva, dirigindo } = {}) {
+    const v = Number.isFinite(velocidadeKmh) ? clamp(velocidadeKmh, 0, 130) : 28;
+    const d = Number.isFinite(distanciaManobraM) ? Math.max(0, distanciaManobraM) : 260;
+
+    // Curva contínua velocidade -> zoom base (parado/devagar = perto; rodovia = longe)
+    let zoomBase;
+    if (v <= 20) {
+      zoomBase = lerp(18.7, 18.25, v / 20);
+    } else if (v <= 60) {
+      zoomBase = lerp(18.25, 17.25, (v - 20) / 40);
+    } else if (v <= 100) {
+      zoomBase = lerp(17.25, 16.05, (v - 60) / 40);
+    } else {
+      zoomBase = lerp(16.05, 15.65, (v - 100) / 30);
+    }
+
+    // Aproximação suave quando há curva/manobra chegando (< 200 m)
+    const fatorManobra = d < 200 ? (1 - d / 200) : 0;
+    const bonusManobra = fatorManobra * (emCurva ? 0.65 : 0.35);
+    const zoom = Number(clamp(zoomBase + bonusManobra, 15.5, 19.0).toFixed(2));
+
+    // Pitch baixo/imersivo atrás do carro (~60° em rodovia rápida até ~69° parado/curva)
+    const pitchBase = dirigindo === false
+      ? 64
+      : lerp(69, 60.5, clamp(v / 110, 0, 1)) + fatorManobra * 1.5;
+    const pitch = Number(clamp(pitchBase, 60, 70).toFixed(1));
+
+    // Padding superior coloca o carro 3D no terço inferior da tela (~64% de altura), acima da placa da rua e com horizonte visível
+    const lookAheadPaddingRatio = dirigindo === false ? 0.24 : 0.29;
+    return { zoom, pitch, lookAheadPaddingRatio };
+  }
+
+  // Compatibilidade com assinatura anterior
+  function calcularZoomInteligente(opcoes) {
+    return calcularCameraInteligente(opcoes).zoom;
+  }
+
+  // Extrai limite de velocidade real da tag maxspeed do OSM; nunca inventa quando ausente/ambíguo
+  function extrairLimiteVelocidadeOSM(maxspeedTag) {
+    if (maxspeedTag == null) return null;
+    const s = String(maxspeedTag).trim().toLowerCase();
+    if (!s) return null;
+    const mMph = s.match(/^(\d{1,3})\s*mph$/);
+    if (mMph) {
+      const kmh = Math.round(Number(mMph[1]) * 1.60934);
+      return kmh >= 10 && kmh <= 140 ? kmh : null;
+    }
+    const mKmh = s.match(/^(\d{1,3})(?:\s*(?:km\/h|kmh|kph))?$/);
+    if (mKmh) {
+      const kmh = Number(mKmh[1]);
+      return kmh >= 10 && kmh <= 140 ? kmh : null;
+    }
+    return null;
+  }
+
+  // Localiza a via real do OSM mais próxima da posição atual (até 45 m)
+  function encontrarViaAtualOSM(pos, viasOSM) {
+    if (!pos || !Array.isArray(viasOSM) || !viasOSM.length) return null;
+    let melhor = null;
+    let menorDist = 45;
+    for (const via of viasOSM) {
+      if (!via || !Array.isArray(via.coords) || via.coords.length < 2) continue;
+      const d = distanciaParaRotaMetros(pos, via.coords);
+      if (d < menorDist) {
+        menorDist = d;
+        melhor = {
+          nome: via.nome || '',
+          limiteKmh: via.limiteKmh != null ? via.limiteKmh : null,
+          distanciaM: d
+        };
+      }
+    }
+    return melhor;
+  }
+
+  function obterNomeRuaAtual({ rota, passoIdx, viaOSM } = {}) {
+    if (viaOSM && viaOSM.nome && viaOSM.nome.trim()) return viaOSM.nome.trim();
+    const passos = (rota && rota.passos) || [];
+    if (!passos.length) return '';
+    const idx = clamp(Number(passoIdx) || 0, 0, passos.length - 1);
+    const candidatos = [];
+    if (idx > 0) candidatos.push(passos[idx - 1]);
+    candidatos.push(passos[idx]);
+    for (const p of candidatos) {
+      if (p && p.rua && !/^via sem nome/i.test(p.rua)) return p.rua;
+    }
+    return '';
+  }
+
+  function pontoNoPoligono(lon, lat, anel) {
+    let dentro = false;
+    for (let i = 0, j = anel.length - 1; i < anel.length; j = i++) {
+      const xi = anel[i].lon, yi = anel[i].lat;
+      const xj = anel[j].lon, yj = anel[j].lat;
+      const inter = ((yi > lat) !== (yj > lat))
+        && (lon < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-12) + xi);
+      if (inter) dentro = !dentro;
+    }
+    return dentro;
+  }
+
+  // Extrai árvores reais (natural=tree) e distribui árvores simples SOMENTE dentro de parques/áreas verdes reais do OSM
+  function extrairArvoresDeParquesOSM(elements, maxArvores) {
+    const limite = maxArvores || 72;
+    const arvores = [];
+    const vistos = new Set();
+    const addArvore = (lat, lon, escala) => {
+      if (arvores.length >= limite || !numeroValido(lat) || !numeroValido(lon)) return;
+      const chave = `${Number(lat).toFixed(4)},${Number(lon).toFixed(4)}`;
+      if (vistos.has(chave)) return;
+      vistos.add(chave);
+      arvores.push({ lat: Number(lat), lon: Number(lon), escala: escala || 1 });
+    };
+
+    const lista = Array.isArray(elements) ? elements : [];
+    // 1) Primeiro, nós reais de árvores cadastrados no OSM
+    for (const el of lista) {
+      if (el && el.type === 'node' && el.tags && el.tags.natural === 'tree') {
+        addArvore(el.lat, el.lon, 0.9 + ((el.id % 5) * 0.06));
+      }
+    }
+    // 2) Depois, amostra determinística estritamente DENTRO de polígonos reais de parques/bosques/jardins do OSM
+    for (const el of lista) {
+      if (arvores.length >= limite) break;
+      if (!el || el.type !== 'way' || !Array.isArray(el.geometry) || el.geometry.length < 4) continue;
+      const t = el.tags || {};
+      const ehVerde = ['park', 'garden', 'nature_reserve'].includes(t.leisure)
+        || ['forest', 'wood', 'village_green'].includes(t.landuse)
+        || t.natural === 'wood';
+      if (!ehVerde) continue;
+
+      const anel = el.geometry;
+      let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+      for (const pt of anel) {
+        if (pt.lat < minLat) minLat = pt.lat;
+        if (pt.lat > maxLat) maxLat = pt.lat;
+        if (pt.lon < minLon) minLon = pt.lon;
+        if (pt.lon > maxLon) maxLon = pt.lon;
+      }
+      // Passo de ~28m (0.00026 grau) — máx 10 árvores por parque para manter leveza e fidelidade
+      const passo = 0.00026;
+      let noParque = 0;
+      for (let lat = minLat + passo * 0.5; lat < maxLat && noParque < 10 && arvores.length < limite; lat += passo) {
+        for (let lon = minLon + passo * 0.5; lon < maxLon && noParque < 10 && arvores.length < limite; lon += passo) {
+          // Pequeno deslocamento determinístico para não parecer grade artificial
+          const hash = Math.abs(Math.sin(lat * 12989 + lon * 78233));
+          const jLat = lat + (hash - 0.5) * passo * 0.45;
+          const jLon = lon + (((hash * 17) % 1) - 0.5) * passo * 0.45;
+          if (pontoNoPoligono(jLon, jLat, anel)) {
+            addArvore(jLat, jLon, 0.85 + (hash % 0.35));
+            noParque++;
+          }
+        }
+      }
+    }
+    return arvores;
+  }
+
+  function calcularBBoxRota(coordsGeoJSON, margemGraus) {
+    const m = margemGraus != null ? margemGraus : 0.004;
+    if (!Array.isArray(coordsGeoJSON) || !coordsGeoJSON.length) return null;
+    let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
+    for (const c of coordsGeoJSON) {
+      if (!Array.isArray(c) || c.length < 2) continue;
+      if (c[1] < s) s = c[1];
+      if (c[1] > n) n = c[1];
+      if (c[0] < w) w = c[0];
+      if (c[0] > e) e = c[0];
+    }
+    if (!Number.isFinite(s)) return null;
+    // Limita a janela para ~8 km ao redor do centro se a rota for muito longa (mantém Overpass rápido)
+    const cLat = (s + n) / 2, cLon = (w + e) / 2;
+    const maxSpan = 0.045;
+    s = Math.max(s - m, cLat - maxSpan);
+    n = Math.min(n + m, cLat + maxSpan);
+    w = Math.max(w - m, cLon - maxSpan);
+    e = Math.min(e + m, cLon + maxSpan);
+    return [Number(s.toFixed(5)), Number(w.toFixed(5)), Number(n.toFixed(5)), Number(e.toFixed(5))];
   }
 
   function fraseVozInstrucao({ passo, passoIdx, distM, chegou, faladosSet }) {
@@ -362,6 +580,7 @@
     calcularBearing,
     distanciaPontoSegmentoMetros,
     distanciaParaRotaMetros,
+    projetarPontoNaRota,
     formatarDistanciaCurta,
     formatarDuracao,
     formatarHoraChegada,
@@ -369,7 +588,15 @@
     traduzirManobraPT,
     processarPassosOSRM,
     calcularProgressoNavegacao,
+    calcularCameraInteligente,
     calcularZoomInteligente,
+    interpolarAnguloGraus,
+    extrairLimiteVelocidadeOSM,
+    encontrarViaAtualOSM,
+    obterNomeRuaAtual,
+    pontoNoPoligono,
+    extrairArvoresDeParquesOSM,
+    calcularBBoxRota,
     fraseVozInstrucao
   };
 });

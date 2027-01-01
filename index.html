@@ -110,28 +110,36 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 .gpsModal{position:fixed;inset:0;z-index:1200;display:none;background:#080b12;color:#f3f6fb;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 .gpsModal.aberto{display:flex;flex-direction:column}
 .gpsSheet{display:flex;flex-direction:column;width:100%;height:100dvh;max-height:100dvh;overflow:hidden;min-width:0}
-.gpsTopBar{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(9px + env(safe-area-inset-top)) 12px 10px;background:linear-gradient(180deg,#0f2040,#0a1428);border-bottom:1px solid rgba(147,197,253,.22);min-width:0}
-.gpsManobraBox{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto}
-.gpsSeta{flex:0 0 auto;width:46px;height:46px;border-radius:14px;background:linear-gradient(180deg,#2563eb,#1d4ed8);color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:900;box-shadow:0 6px 18px rgba(29,78,216,.45)}
+.gpsTopBar{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 12px;background:linear-gradient(180deg,#0c4a46,#073332);border-bottom:1px solid rgba(110,231,183,.28);min-width:0;box-shadow:0 8px 24px rgba(0,0,0,.38);z-index:2}
+.gpsManobraBox{display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 auto}
+.gpsSeta{flex:0 0 auto;width:54px;height:54px;border-radius:16px;background:linear-gradient(180deg,#10b981,#047857);color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;box-shadow:0 6px 18px rgba(4,120,87,.45);border:1px solid rgba(255,255,255,.22)}
 .gpsManobraTexto{min-width:0;flex:1 1 auto}
-.gpsDistManobra{font-size:clamp(16px,4.5vw,21px);font-weight:900;color:#fff;line-height:1.15;overflow-wrap:anywhere}
-.gpsInstrucao{font-size:13.5px;color:#dbeafe;line-height:1.3;margin-top:2px;overflow-wrap:anywhere}
-.gpsRua{font-size:12px;color:#f3d67b;margin-top:2px;overflow-wrap:anywhere}
+.gpsDistManobra{font-size:clamp(20px,5.5vw,27px);font-weight:900;color:#fff;line-height:1.1;letter-spacing:-.01em;overflow-wrap:anywhere}
+.gpsInstrucao{font-size:clamp(14px,3.8vw,16.5px);font-weight:700;color:#ecfdf5;line-height:1.28;margin-top:2px;overflow-wrap:anywhere}
+.gpsRua{font-size:12.5px;font-weight:700;color:#a7f3d0;margin-top:2px;overflow-wrap:anywhere}
 .gpsTopAcoes{flex:0 0 auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.gpsVel{font-variant-numeric:tabular-nums;font-size:13px;font-weight:800;color:#fff;background:#162544;border:1px solid #35528a;border-radius:10px;padding:7px 9px;white-space:nowrap}
-.gpsBtnMini{background:#162544;color:#e2ecff;border:1px solid #35528a;border-radius:10px;padding:7px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.gpsBtnMini{background:rgba(15,23,42,.52);color:#ecfdf5;border:1px solid rgba(167,243,208,.35);border-radius:10px;padding:8px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}
 .gpsBtnMini.desligado{background:#231b1b;color:#fca5a5;border-color:#7f1d1d}
-.gpsBtnSair{background:#451215;color:#fecaca;border:1px solid #b91c1c;border-radius:10px;padding:7px 11px;font-size:12.5px;font-weight:800;white-space:nowrap}
+.gpsBtnSair{background:#521316;color:#fecaca;border:1px solid #dc2626;border-radius:10px;padding:8px 12px;font-size:12.5px;font-weight:800;white-space:nowrap}
 .gpsAvisoFaixa{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 12px;background:#2b2109;border-bottom:1px solid rgba(212,175,55,.45);color:#fde68a;font-size:12.5px;line-height:1.35}
-.gpsAvisoFaixa[hidden],.gpsChegou[hidden],.gpsPassosLista[hidden],.gpsBtnFlutuante[hidden],.gpsBtnInline[hidden]{display:none!important}
+.gpsAvisoFaixa[hidden],.gpsChegou[hidden],.gpsPassosLista[hidden],.gpsBtnFlutuante[hidden],.gpsBtnInline[hidden],.gpsLimitePlaca[hidden],.gpsRuaAtualPlaca[hidden]{display:none!important}
 .gpsChegou{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;background:#0a3c24;border-bottom:1px solid #34d399;color:#d1fae5;font-size:14px;font-weight:800}
 .gpsBtnInline{background:#f3d67b;color:#171204;border:0;border-radius:9px;padding:6px 10px;font-size:12px;font-weight:800;white-space:nowrap}
-.gpsMapaWrap{position:relative;flex:1 1 auto;min-height:200px;width:100%;background:#ebe6da;overflow:hidden}
+.gpsMapaWrap{position:relative;flex:1 1 auto;min-height:220px;width:100%;background:linear-gradient(180deg,#cfe5fc 0%,#e8eff7 28%,#ebe6da 100%);overflow:hidden}
+.gpsHorizonte{position:absolute;top:0;left:0;right:0;height:56px;z-index:2;pointer-events:none;background:linear-gradient(180deg,rgba(191,222,255,.55) 0%,rgba(232,243,255,.18) 55%,rgba(232,243,255,0) 100%)}
 .gpsMapaCanvas{position:absolute;inset:0;width:100%;height:100%}
 .gpsMapaFallbackTxt{padding:24px 16px;color:#1e293b;font-size:14px;line-height:1.5;text-align:center;max-width:480px;margin:20px auto;background:#fff;border-radius:14px;box-shadow:0 6px 20px rgba(0,0,0,.12)}
 .gpsMapaBadges{position:absolute;top:10px;right:10px;z-index:500;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
 .gpsModoBadge,.gpsBtnFlutuante{pointer-events:auto;background:rgba(12,19,34,.88);color:#fff;border:1px solid rgba(255,255,255,.22);border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700;backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(0,0,0,.28)}
 .gpsBtnFlutuante{cursor:pointer}
+/* Instrumentos flutuantes no mapa: placa da rua atual, velocidade GPS e limite real OSM */
+.gpsHudMapaInferior{position:absolute;left:12px;right:54px;bottom:14px;z-index:480;display:flex;align-items:flex-end;justify-content:space-between;gap:10px;pointer-events:none}
+.gpsHudEsquerda{display:flex;align-items:flex-end;gap:8px}
+.gpsLimitePlaca{width:46px;height:46px;border-radius:50%;background:#ffffff;border:4.5px solid #dc2626;color:#0f172a;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums;font-size:17px;font-weight:900;box-shadow:0 6px 16px rgba(15,23,42,.35)}
+.gpsVelCard{min-width:54px;background:rgba(255,255,255,.94);color:#0f172a;border:1px solid rgba(15,23,42,.15);border-radius:12px;padding:5px 9px;text-align:center;box-shadow:0 6px 16px rgba(15,23,42,.28);backdrop-filter:blur(6px)}
+.gpsVelCard strong{display:block;font-variant-numeric:tabular-nums;font-size:20px;font-weight:900;line-height:1.05;color:#0f172a}
+.gpsVelCard span{display:block;font-size:10px;font-weight:800;letter-spacing:.04em;color:#475569;text-transform:uppercase}
+.gpsRuaAtualPlaca{margin:0 auto;max-width:min(62%,320px);background:rgba(255,255,255,.96);color:#0f172a;border:1px solid rgba(15,23,42,.16);border-radius:999px;padding:7px 14px;font-size:13.5px;font-weight:800;box-shadow:0 6px 18px rgba(15,23,42,.26);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gpsPainelInf{flex:0 0 auto;background:#0d121d;border-top:1px solid rgba(147,197,253,.2);padding:9px 12px calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;max-height:46dvh;overflow-y:auto}
 .gpsProgressoTrilha{width:100%;height:5px;border-radius:999px;background:#1e293b;overflow:hidden}
 .gpsProgressoTrilha i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#1d74f5,#60a5fa,#f3d67b);transition:width .35s ease}
@@ -155,17 +163,22 @@ canvas#radar{display:block;width:min(100%,430px,70dvh);height:auto;aspect-ratio:
 .gpsBtnExt{display:inline-flex;align-items:center;justify-content:center;gap:4px;background:#131c2e;color:#dbeafe;border:1px solid #2c436e;border-radius:9px;padding:7px 10px;font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap;cursor:pointer}
 .gpsBtnExt:hover{border-color:#60a5fa;color:#fff}
 .gpsModal.dirigindo .gpsPainelInf{padding-top:7px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
-.gpsPuckUsuario{position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
-.gpsPuckHalo{position:absolute;inset:-6px;border-radius:50%;background:rgba(29,116,245,.28);animation:gpsHaloPulso 1.8s ease-out infinite}
+.gpsCarroFallback{position:relative;width:38px;height:50px;display:flex;align-items:center;justify-content:center}
+.gpsPuckHalo{position:absolute;inset:2px -4px;border-radius:50%;background:rgba(29,116,245,.24);animation:gpsHaloPulso 1.8s ease-out infinite}
 @keyframes gpsHaloPulso{0%{transform:scale(.75);opacity:.85}100%{transform:scale(1.55);opacity:0}}
 .gpsPinDestino{display:flex;flex-direction:column;align-items:center;pointer-events:none}
 .gpsPinRotulo{background:#0f172a;color:#f8fafc;border:1px solid #f3d67b;border-radius:8px;padding:3px 7px;font-size:11.5px;font-weight:800;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 12px rgba(0,0,0,.35)}
 .gpsPinPonto{font-size:24px;line-height:1;filter:drop-shadow(0 3px 5px rgba(0,0,0,.45))}
 .gpsSemaforoPin{font-size:15px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45));pointer-events:none}
 @media(max-width:600px){
-  .gpsTopBar{flex-direction:column;align-items:stretch;gap:7px;padding:calc(7px + env(safe-area-inset-top)) 10px 8px}
-  .gpsTopAcoes{justify-content:space-between}
-  .gpsSeta{width:40px;height:40px;font-size:22px}
+  .gpsTopBar{flex-direction:column;align-items:stretch;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 10px 9px}
+  .gpsTopAcoes{justify-content:flex-end}
+  .gpsSeta{width:46px;height:46px;font-size:26px}
+  .gpsHudMapaInferior{left:8px;right:8px;bottom:42px}
+  .gpsLimitePlaca{width:42px;height:42px;font-size:15px;border-width:4px}
+  .gpsVelCard{min-width:48px;padding:4px 7px}
+  .gpsVelCard strong{font-size:18px}
+  .gpsRuaAtualPlaca{font-size:12.5px;padding:6px 11px;max-width:56%}
   .gpsPainelInf{padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
   .gpsBotoesDir{width:100%}
   .gpsBtnIniciar{flex:1}

@@ -468,9 +468,13 @@
     return itens.slice(0, limite);
   }
 
-  // Teste geométrico ultra-rápido (0.01ms): retorna true SOMENTE se o prédio estiver no corredor estreito entre a lente da câmera e o carro tampando a vista
+  // Teste geométrico ultra-rápido (0.01ms): retorna true SOMENTE se o prédio estiver no corredor estreito entre a lente da câmera e o carro tampando a vista (ou encostado no carro)
   function estaNoConeCameraCarro(predioXY, carroXY, cameraXY, raioPrd) {
     if (!predioXY || !carroXY || !cameraXY) return false;
+    const r = Number.isFinite(raioPrd) ? Math.min(18, raioPrd * 0.68) : 6;
+    // Se um prédio estiver encostado ou sobreposto ao próprio carro (ex.: desvio leve de GPS), fica translúcido para nunca engolir o carro
+    if (Math.hypot(predioXY.x - carroXY.x, predioXY.z - carroXY.z) <= (r + 5.2)) return true;
+
     const vx = carroXY.x - cameraXY.x;
     const vz = carroXY.z - cameraXY.z;
     const len2 = vx * vx + vz * vz;
@@ -480,28 +484,27 @@
     const pz = predioXY.z - cameraXY.z;
     // Projeção escalar ao longo do segmento câmera -> carro (t = 0 na lente, t = 1 no carro)
     const t = (px * vx + pz * vz) / len2;
-    // Considera de 12m atrás da lente até 6m antes do carro (nunca esconde prédios à frente nem nas laterais)
+    // Considera de 12m atrás da lente até 4m após o carro (nunca esconde prédios laterais nem à frente na rua)
     const tMin = -12 / len;
-    const tMax = Math.max(0.15, (len - 4) / len);
+    const tMax = (len + 4) / len;
     if (t < tMin || t > tMax) return false;
 
     const projX = cameraXY.x + clamp(t, 0, 1) * vx;
     const projZ = cameraXY.z + clamp(t, 0, 1) * vz;
     const distLateral = Math.hypot(predioXY.x - projX, predioXY.z - projZ);
-    const r = Number.isFinite(raioPrd) ? Math.min(18, raioPrd * 0.65) : 6;
     // Se um prédio alto estiver encostado na própria lente da câmera (ruas estreitas), deixa-o translúcido
     if (t <= 0.35 && Math.hypot(px, pz) <= 20 + r) return true;
-    // Cone estreito perto do carro (~8.5m) abrindo um pouco perto da lente da câmera (~18m)
-    const margemCone = lerp(18, 8.5, clamp(t, 0, 1));
+    // Cone estreito perto do carro (~7.8m) abrindo um pouco perto da lente da câmera (~16m)
+    const margemCone = lerp(16, 7.8, clamp(t, 0, 1));
     return distLateral <= (margemCone + r);
   }
 
-  // Gera posições reais de postes de iluminação ao longo da calçada da rota (espaçados a cada ~52m, alternando lados)
-  function gerarPostesAoLongoDaRota(coordsGeoJSON, maxPostes) {
+  // Gera posições reais de postes de iluminação ao longo da calçada da rota ao redor do carro (alternando lados)
+  function gerarPostesAoLongoDaRota(coordsGeoJSON, maxPostes, centro) {
     const limite = maxPostes || 36;
     if (!Array.isArray(coordsGeoJSON) || coordsGeoJSON.length < 2) return [];
     const postes = [];
-    let acumulado = 22;
+    let acumulado = 18;
     let lado = 1;
     for (let i = 0; i < coordsGeoJSON.length - 1 && postes.length < limite; i++) {
       const a = { lon: coordsGeoJSON[i][0], lat: coordsGeoJSON[i][1] };
@@ -516,19 +519,205 @@
           lat: a.lat + (b.lat - a.lat) * frac,
           lon: a.lon + (b.lon - a.lon) * frac
         };
-        const brgCalcada = (brg + (lado > 0 ? 90 : 270)) % 360;
-        const pt = deslocarPontoMetros(base, brgCalcada, 7.2);
-        postes.push({
-          lat: pt.lat,
-          lon: pt.lon,
-          bearing: (brg + (lado > 0 ? 270 : 90)) % 360
-        });
+        if (!centro || haversineMetros(centro, base) <= 380) {
+          const brgCalcada = (brg + (lado > 0 ? 90 : 270)) % 360;
+          const pt = deslocarPontoMetros(base, brgCalcada, 7.6);
+          postes.push({
+            lat: pt.lat,
+            lon: pt.lon,
+            bearing: (brg + (lado > 0 ? 270 : 90)) % 360
+          });
+        }
         lado = -lado;
-        cursor += 54;
+        cursor += 46;
       }
       acumulado = cursor - segM;
     }
     return postes;
+  }
+
+  // Subdivide segmentos longos da rota (máx passoMaxM, padrão 12m) mantendo 100% do traçado real,
+  // evitando triângulos gigantes cruzando o plano próximo da câmera (zera qualquer espigão azul no zoom in!)
+  function subdividirRotaMetros(coordsGeoJSON, passoMaxM) {
+    const passo = Math.max(4, Number(passoMaxM) || 12);
+    if (!Array.isArray(coordsGeoJSON) || coordsGeoJSON.length < 2) return coordsGeoJSON || [];
+    const out = [coordsGeoJSON[0]];
+    for (let i = 0; i < coordsGeoJSON.length - 1; i++) {
+      const a = coordsGeoJSON[i];
+      const b = coordsGeoJSON[i + 1];
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length < 2 || b.length < 2) continue;
+      const dist = haversineMetros({ lon: a[0], lat: a[1] }, { lon: b[0], lat: b[1] });
+      if (Number.isFinite(dist) && dist > passo) {
+        const divisoes = Math.min(80, Math.ceil(dist / passo));
+        for (let k = 1; k < divisoes; k++) {
+          const f = k / divisoes;
+          out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+        }
+      }
+      out.push(b);
+    }
+    return out;
+  }
+
+  // Escala proporcional do carro 3D para manter tamanho heroico e constante em qualquer nível de zoom (nunca some no zoom in)
+  function calcularEscalaCarro3D(zoom) {
+    const z = Number.isFinite(zoom) ? zoom : 19.2;
+    return Number(clamp(Math.pow(2, 19.1 - z) * 2.45, 0.95, 6.2).toFixed(3));
+  }
+
+  // Preenche visualmente lacunas onde o OSM não mapeou casas/lojas/prédios ao longo dos dois lados da rota real
+  // (estritamente cenário visual sem nomes/endereços inventados, respeitando folga da pista, cruzamentos e prédios reais!)
+  function gerarCenarioCorredorRota3D({ coordsRota, centro, reaisExistentes, viasProximas, maxEdificacoes, maxArvores } = {}) {
+    if (!Array.isArray(coordsRota) || coordsRota.length < 2 || !centro || !numeroValido(centro.lat) || !numeroValido(centro.lon)) {
+      return { edificacoes: [], arvores: [] };
+    }
+    const limEd = maxEdificacoes || 76;
+    const limArv = maxArvores || 44;
+    const refLat = Number(centro.lat);
+    const kx = 111320 * Math.cos(refLat * Math.PI / 180);
+    const ky = 111320;
+
+    // Lista de ocupação inicial com todas as edificações reais do OSM (nunca sobrepõe prédio real)
+    const ocupados = [];
+    for (const r of (Array.isArray(reaisExistentes) ? reaisExistentes : [])) {
+      if (!r || !numeroValido(r.lat) || !numeroValido(r.lon)) continue;
+      ocupados.push({
+        lat: Number(r.lat),
+        lon: Number(r.lon),
+        r: Math.max(r.largura || 10, r.profundidade || 10) * 0.54
+      });
+    }
+
+    const colideOcupado = (lat, lon, raio) => {
+      for (const oc of ocupados) {
+        const dx = (lon - oc.lon) * kx;
+        const dy = (lat - oc.lat) * ky;
+        const minD = oc.r + raio + 2.4;
+        if (dx * dx + dy * dy < minD * minD) return true;
+      }
+      return false;
+    };
+
+    const vias = Array.isArray(viasProximas) ? viasProximas : [];
+    const colideViaTransversal = (pt, margemM) => {
+      for (const vCoords of vias) {
+        if (distanciaParaRotaMetros(pt, vCoords) < margemM) return true;
+      }
+      return false;
+    };
+
+    const edificacoes = [];
+    const arvores = [];
+    const subCoords = subdividirRotaMetros(coordsRota, 18);
+
+    // Amostra a cada passo ao longo do corredor próximo ao carro (até 330m) nos DOIS lados da via
+    let passoIdx = 0;
+    for (let i = 0; i < subCoords.length - 1; i++) {
+      const a = { lon: subCoords[i][0], lat: subCoords[i][1] };
+      const b = { lon: subCoords[i + 1][0], lat: subCoords[i + 1][1] };
+      const distCentro = haversineMetros(centro, a);
+      if (!Number.isFinite(distCentro) || distCentro > 335) continue;
+
+      const dEast = (b.lon - a.lon) * kx;
+      const dNorth = (b.lat - a.lat) * ky;
+      if (Math.hypot(dEast, dNorth) < 2) continue;
+      const brg = calcularBearing(a, b);
+      const rotRad = Math.atan2(dNorth, dEast);
+      passoIdx++;
+
+      for (const lado of [-1, 1]) {
+        const hash = Math.abs(Math.sin(Math.round(a.lat * 10000) * 12.9898 + Math.round(a.lon * 10000) * 78.233 + lado * 37.17));
+        const brgPerp = (brg + (lado > 0 ? 90 : 270)) % 360;
+
+        // 1) Árvore 3D na calçada / canteiro arborizado a cada ~2 lotes
+        if (arvores.length < limArv && ((passoIdx + (lado > 0 ? 1 : 0)) % 2 === 0)) {
+          const ptArv = deslocarPontoMetros(a, brgPerp, 10.6 + (hash % 1) * 2.0);
+          if (distanciaParaRotaMetros(ptArv, coordsRota) >= 9.0 && !colideViaTransversal(ptArv, 6.2)) {
+            arvores.push({
+              lat: ptArv.lat,
+              lon: ptArv.lon,
+              escala: Number((0.92 + (hash % 0.34)).toFixed(2))
+            });
+          }
+        }
+
+        if (edificacoes.length >= limEd) continue;
+
+        // 2) Primeira fileira arquitetônica colada à calçada: mistura orgânica de casas com telhado, comércios com toldo e prédios com janelas
+        const rTipo = (hash * 13.7) % 1;
+        let tipo = 'casa';
+        let largura = 10.2 + (hash % 1) * 3.4;
+        let profundidade = 8.4 + ((hash * 7) % 1) * 2.8;
+        let altura = 5.0 + ((hash * 11) % 1) * 2.4;
+
+        if (rTipo < 0.34) {
+          tipo = 'comercio';
+          largura = 10.8 + (hash % 1) * 3.6;
+          profundidade = 8.8 + ((hash * 7) % 1) * 2.6;
+          altura = 5.6 + ((hash * 11) % 1) * 3.0;
+        } else if (rTipo > 0.72) {
+          tipo = 'predio';
+          largura = 12.2 + (hash % 1) * 4.2;
+          profundidade = 10.4 + ((hash * 7) % 1) * 3.4;
+          altura = 13.5 + ((hash * 11) % 1) * 9.5;
+        }
+
+        const raio = Math.max(largura, profundidade) * 0.54;
+        const offsetRua = 13.2 + profundidade * 0.5 + (hash % 1) * 2.2;
+        const ptEd = deslocarPontoMetros(a, brgPerp, offsetRua);
+
+        // Garante que NENHUM prédio invada a pista, curvas ou cruzamentos
+        if (distanciaParaRotaMetros(ptEd, coordsRota) < raio + 9.2) continue;
+        if (colideViaTransversal(ptEd, raio + 6.5)) continue;
+        if (colideOcupado(ptEd.lat, ptEd.lon, raio)) continue;
+
+        ocupados.push({ lat: ptEd.lat, lon: ptEd.lon, r: raio });
+        edificacoes.push({
+          id: `c:${passoIdx}:${lado}`,
+          lat: ptEd.lat,
+          lon: ptEd.lon,
+          largura: Number(largura.toFixed(1)),
+          profundidade: Number(profundidade.toFixed(1)),
+          altura: Number(altura.toFixed(1)),
+          rotRad: Number((lado > 0 ? rotRad : (rotRad + Math.PI)).toFixed(3)),
+          tipo,
+          semente: Math.floor(hash * 10000),
+          corredor: true
+        });
+
+        // 3) Segunda fileira de quarteirão (profundidade urbana igual às referências) em lotes alternados
+        if (edificacoes.length < limEd && (passoIdx % 2 === 0)) {
+          const h2 = Math.abs(Math.sin(hash * 91.7 + lado * 11.3));
+          const tipo2 = h2 < 0.5 ? 'casa' : 'predio';
+          const larg2 = tipo2 === 'predio' ? (13 + (h2 % 1) * 4) : (9.8 + (h2 % 1) * 3);
+          const prof2 = tipo2 === 'predio' ? (10.5 + (h2 % 1) * 3) : (8.2 + (h2 % 1) * 2.5);
+          const alt2 = tipo2 === 'predio' ? (15 + (h2 % 1) * 10) : (5.2 + (h2 % 1) * 2.2);
+          const r2 = Math.max(larg2, prof2) * 0.54;
+          const pt2 = deslocarPontoMetros(a, brgPerp, offsetRua + 18.5 + (h2 % 1) * 4);
+          if (
+            distanciaParaRotaMetros(pt2, coordsRota) >= r2 + 16 &&
+            !colideViaTransversal(pt2, r2 + 6.5) &&
+            !colideOcupado(pt2.lat, pt2.lon, r2)
+          ) {
+            ocupados.push({ lat: pt2.lat, lon: pt2.lon, r: r2 });
+            edificacoes.push({
+              id: `c2:${passoIdx}:${lado}`,
+              lat: pt2.lat,
+              lon: pt2.lon,
+              largura: Number(larg2.toFixed(1)),
+              profundidade: Number(prof2.toFixed(1)),
+              altura: Number(alt2.toFixed(1)),
+              rotRad: Number((lado > 0 ? rotRad : (rotRad + Math.PI)).toFixed(3)),
+              tipo: tipo2,
+              semente: Math.floor(h2 * 10000),
+              corredor: true
+            });
+          }
+        }
+      }
+    }
+
+    return { edificacoes, arvores };
   }
 
   // Converte polígonos reais de way["building"] do Overpass/OSM em FeatureCollection GeoJSON (mantido por compatibilidade)
@@ -824,36 +1013,36 @@
     return (a + diff * clamp(fator, 0, 1) + 360) % 360;
   }
 
-  // Câmera 3D inteligente de perseguição colada atrás do carro (transição contínua por velocidade e manobra)
+  // Câmera 3D baixa de perseguição colada atrás do carro dourado grande (céu azul amplo no topo + rua e cidade dos dois lados)
   function calcularCameraInteligente({ distanciaManobraM, velocidadeKmh, emCurva, dirigindo } = {}) {
     const v = Number.isFinite(velocidadeKmh) ? clamp(velocidadeKmh, 0, 130) : 22;
     const d = Number.isFinite(distanciaManobraM) ? Math.max(0, distanciaManobraM) : 260;
 
-    // Câmera próxima colada atrás do carro na cidade e abrindo suavemente em avenidas/rodovias
+    // Câmera colada atrás do carro na cidade (zoom ~19.5) e abrindo suavemente em avenidas/rodovias
     let zoomBase;
     if (v <= 20) {
-      zoomBase = lerp(19.55, 19.2, v / 20);
+      zoomBase = lerp(19.65, 19.45, v / 20);
     } else if (v <= 60) {
-      zoomBase = lerp(19.2, 18.35, (v - 20) / 40);
+      zoomBase = lerp(19.45, 19.0, (v - 20) / 40);
     } else if (v <= 100) {
-      zoomBase = lerp(18.35, 17.2, (v - 60) / 40);
+      zoomBase = lerp(19.0, 18.15, (v - 60) / 40);
     } else {
-      zoomBase = lerp(17.2, 16.75, (v - 100) / 30);
+      zoomBase = lerp(18.15, 17.65, (v - 100) / 30);
     }
 
     // Aproximação suave ao chegar em curva/manobra (< 180 m)
     const fatorManobra = d < 180 ? (1 - d / 180) : 0;
-    const bonusManobra = fatorManobra * (emCurva ? 0.55 : 0.3);
-    const zoom = Number(clamp(zoomBase + bonusManobra, 16.5, 19.9).toFixed(2));
+    const bonusManobra = fatorManobra * (emCurva ? 0.35 : 0.2);
+    const zoom = Number(clamp(zoomBase + bonusManobra, 17.5, 19.95).toFixed(2));
 
-    // Câmera baixa atrás do carro (pitch ~70.5° urbano até ~67° rodovia): enquadra o céu azul amplo no topo igual às referências
+    // Câmera realmente BAIXA atrás do carro (pitch ~74° no modo direção): carro grande no terço inferior e céu azul amplo no topo!
     const pitchBase = dirigindo === false
-      ? 68
-      : lerp(70.5, 66.5, clamp(v / 110, 0, 1)) + fatorManobra * 1.0;
-    const pitch = Number(clamp(pitchBase, 65, 72).toFixed(1));
+      ? 71.5
+      : lerp(74.8, 71.5, clamp(v / 110, 0, 1)) + fatorManobra * 0.7;
+    const pitch = Number(clamp(pitchBase, 69, 76).toFixed(1));
 
     // Padding superior posiciona o carro 3D grande no terço inferior com a pista longa e céu azul visível no topo
-    const lookAheadPaddingRatio = dirigindo === false ? 0.30 : 0.35;
+    const lookAheadPaddingRatio = dirigindo === false ? 0.36 : 0.42;
     return { zoom, pitch, lookAheadPaddingRatio };
   }
 
@@ -1066,6 +1255,9 @@
     extrairEdificacoes3DOSM,
     estaNoConeCameraCarro,
     gerarPostesAoLongoDaRota,
+    subdividirRotaMetros,
+    calcularEscalaCarro3D,
+    gerarCenarioCorredorRota3D,
     extrairPrediosOSMParaGeoJSON,
     calcularVelocidadeRealGPS,
     formatarDistanciaCurta,

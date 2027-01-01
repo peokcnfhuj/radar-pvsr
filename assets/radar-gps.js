@@ -60,6 +60,10 @@
     prediosLocalTentativaMs: 0,
     fonteVetorialGL: null,
     edificacoes3D: [],
+    edificacoesReaisOSM: [],
+    corredorEdificacoes: [],
+    arvoresCorredor: [],
+    corredorCentroPos: null,
     filtroDistanciaPrediosPos: null,
     camSeguindoCarro: false,
     ultimaCamPos: null,
@@ -86,8 +90,73 @@
   };
 
   const carregados = new Map();
+  const estiloCache = new Map();
+  const perf = { abrirStartMs: 0, mapaProntoMs: null, rotaProntaMs: null, cidade3DProntaMs: null, osmRealProntoMs: null, edificacoesCount: 0 };
+  window.__radarGpsPerf = perf;
+
+  function registrarMarcoPerf(campo, extra) {
+    if (!perf.abrirStartMs) return;
+    if (perf[campo] == null) perf[campo] = Math.round(performance.now() - perf.abrirStartMs);
+    if (extra && typeof extra === 'object') Object.assign(perf, extra);
+  }
+
+  function preaquecerConexao(href) {
+    try {
+      if (document.querySelector(`link[rel="preconnect"][href="${href}"]`)) return;
+      const l = document.createElement('link');
+      l.rel = 'preconnect';
+      l.href = href;
+      l.crossOrigin = 'anonymous';
+      document.head.appendChild(l);
+    } catch (e) {}
+  }
+
+  function preaquecerArquivo(href, asTipo) {
+    try {
+      if (document.querySelector(`link[rel="prefetch"][href="${href}"]`)) return;
+      const l = document.createElement('link');
+      l.rel = 'prefetch';
+      l.href = href;
+      if (asTipo) l.as = asTipo;
+      l.crossOrigin = 'anonymous';
+      document.head.appendChild(l);
+    } catch (e) {}
+  }
+
+  function precarregarEstiloJSON(url) {
+    if (estiloCache.has(url)) return Promise.resolve(estiloCache.get(url));
+    const p = fetch(url, { mode: 'cors' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j && j.version && j.sources) { estiloCache.set(url, j); return j; }
+        estiloCache.delete(url);
+        return null;
+      })
+      .catch(() => { estiloCache.delete(url); return null; });
+    estiloCache.set(url, p);
+    return p;
+  }
+
+  // Aquecimento silencioso em tempo ocioso: abre TLS e aquece cache de MapLibre/Three/estilo sem atrapalhar a página inicial
+  function aquecerRecursosGPS() {
+    if (!suportaWebGL()) return;
+    preaquecerConexao('https://unpkg.com');
+    preaquecerConexao('https://cdnjs.cloudflare.com');
+    preaquecerConexao('https://tiles.openfreemap.org');
+    preaquecerConexao('https://router.project-osrm.org');
+    preaquecerArquivo(MAPLIBRE_CSS, 'style');
+    preaquecerArquivo(MAPLIBRE_JS, 'script');
+    preaquecerArquivo(THREE_CDN, 'script');
+    precarregarEstiloJSON(ESTILOS_3D[0]);
+  }
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(aquecerRecursosGPS, { timeout: 2200 });
+  } else {
+    setTimeout(aquecerRecursosGPS, 1400);
+  }
+
   function carregarCSS(href) {
-    if (document.querySelector(`link[href="${href}"]`)) return;
+    if (document.querySelector(`link[rel="stylesheet"][href="${href}"]`)) return;
     const l = document.createElement('link');
     l.rel = 'stylesheet';
     l.href = href;
@@ -805,11 +874,19 @@
     const THREE = window.THREE;
     if (!THREE || !window.maplibregl) return null;
 
-    const originMerc = window.maplibregl.MercatorCoordinate.fromLngLat(
-      [Number(ancoraPos.lon), Number(ancoraPos.lat)],
+    let ancoraLatLon = { lat: Number(ancoraPos.lat), lon: Number(ancoraPos.lon) };
+    let originMerc = window.maplibregl.MercatorCoordinate.fromLngLat(
+      [ancoraLatLon.lon, ancoraLatLon.lat],
       0
     );
-    const meterScale = originMerc.meterInMercatorCoordinateUnits();
+    let meterScale = originMerc.meterInMercatorCoordinateUnits();
+    const ultimosDados = {
+      rota: null,
+      edificacoes: null,
+      semaforos: null,
+      arvores: null,
+      postes: null
+    };
 
     const sceneRota = new THREE.Scene();
     const sceneAmbiente = new THREE.Scene();
@@ -866,12 +943,15 @@
     const matComercioGhost = [matComLadoG, matComLadoG, matTopoLisoG, matTopoLisoG, matComLadoG, matComLadoG];
     const matToldoSolido = new THREE.MeshLambertMaterial({ color: 0xffffff });
     const matToldoGhost = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false });
+    const matJardimSolido = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const matCalcadaSolido = new THREE.MeshLambertMaterial({ color: 0xdbe6f0 });
 
     const materiaisCompartilhados = [
       matPredioLadoS, matPredioLadoG, matTopoLisoS, matTopoLisoG,
       matLajeSolido, matLajeGhost, matCoberturaSolido, matCoberturaGhost,
       matCasaLadoS, matCasaLadoG, matTelhadoSolido, matTelhadoGhost,
-      matComLadoS, matComLadoG, matToldoSolido, matToldoGhost
+      matComLadoS, matComLadoG, matToldoSolido, matToldoGhost,
+      matJardimSolido, matCalcadaSolido
     ];
 
     const carroGrupo = construirCarro3D(THREE);
@@ -935,18 +1015,27 @@
       }
     }
 
-    // Constrói faixa 3D luminosa AZUL da rota + chevrons direcionais brancos sobre o asfalto (sempre visível à frente do carro!)
+    // Constrói faixa 3D luminosa AZUL da rota + chevrons direcionais brancos sobre o asfalto (subdividida para NUNCA deformar ou gerar espigão no zoom!)
     function atualizarRota3D(coords) {
+      ultimosDados.rota = Array.isArray(coords) ? coords : null;
+      if (Array.isArray(coords) && coords.length >= 2) {
+        const p0 = { lat: Number(coords[0][1]), lon: Number(coords[0][0]) };
+        if (Number.isFinite(p0.lat) && Number.isFinite(p0.lon) && G.haversineMetros(ancoraLatLon, p0) > 900) {
+          reancorarOrigem(p0, true);
+          return;
+        }
+      }
       limparGrupo(grupoRota3D, false);
       if (!Array.isArray(coords) || coords.length < 2) return;
 
+      const coordsSub = G.subdividirRotaMetros ? G.subdividirRotaMetros(coords, 10) : coords;
       const pts = [];
-      for (const c of coords) {
+      for (const c of coordsSub) {
         if (!Array.isArray(c) || c.length < 2) continue;
         const loc = lngLatParaLocalMetros(c[0], c[1]);
         if (pts.length) {
           const prev = pts[pts.length - 1];
-          if (Math.hypot(loc.x - prev.x, loc.z - prev.z) < 0.8) continue;
+          if (Math.hypot(loc.x - prev.x, loc.z - prev.z) < 0.75) continue;
         }
         pts.push(loc);
       }
@@ -955,18 +1044,41 @@
       const criarFaixa = (meiaLargura, yAlt, corHex, opacidade) => {
         const posArr = [];
         const idxArr = [];
+        let lastNx = 1;
+        let lastNz = 0;
         for (let i = 0; i < pts.length; i++) {
           const p = pts[i];
-          const prev = pts[Math.max(0, i - 1)];
-          const next = pts[Math.min(pts.length - 1, i + 1)];
-          let dx = next.x - prev.x;
-          let dz = next.z - prev.z;
-          const len = Math.hypot(dx, dz) || 1;
-          dx /= len;
-          dz /= len;
-          // Perpendicular no plano XZ
-          const nx = -dz;
-          const nz = dx;
+          const prev = i > 0 ? pts[i - 1] : null;
+          const next = i < pts.length - 1 ? pts[i + 1] : null;
+          let ux1 = 0, uz1 = 0, has1 = false;
+          let ux2 = 0, uz2 = 0, has2 = false;
+          if (prev) {
+            const d1 = Math.hypot(p.x - prev.x, p.z - prev.z);
+            if (d1 > 0.05) { ux1 = (p.x - prev.x) / d1; uz1 = (p.z - prev.z) / d1; has1 = true; }
+          }
+          if (next) {
+            const d2 = Math.hypot(next.x - p.x, next.z - p.z);
+            if (d2 > 0.05) { ux2 = (next.x - p.x) / d2; uz2 = (next.z - p.z) / d2; has2 = true; }
+          }
+          let dx = (has1 ? ux1 : 0) + (has2 ? ux2 : 0);
+          let dz = (has1 ? uz1 : 0) + (has2 ? uz2 : 0);
+          const len = Math.hypot(dx, dz);
+          let nx = lastNx;
+          let nz = lastNz;
+          if (len > 0.15) {
+            dx /= len;
+            dz /= len;
+            nx = -dz;
+            nz = dx;
+          } else if (has2) {
+            nx = -uz2;
+            nz = ux2;
+          } else if (has1) {
+            nx = -uz1;
+            nz = ux1;
+          }
+          lastNx = nx;
+          lastNz = nz;
           posArr.push(
             p.x + nx * meiaLargura, yAlt, p.z + nz * meiaLargura,
             p.x - nx * meiaLargura, yAlt, p.z - nz * meiaLargura
@@ -992,9 +1104,9 @@
       };
 
       // Camada 1: borda azul-marinho profunda | Camada 2: corpo azul-royal elétrico | Camada 3: brilho ciano central
-      grupoRota3D.add(criarFaixa(2.75, 0.14, 0x0a2f8a, 0.95));
-      grupoRota3D.add(criarFaixa(1.95, 0.18, 0x1a6bff, 0.99));
-      grupoRota3D.add(criarFaixa(0.58, 0.22, 0x8be2ff, 0.94));
+      grupoRota3D.add(criarFaixa(2.35, 0.09, 0x0a2f8a, 0.96));
+      grupoRota3D.add(criarFaixa(1.68, 0.12, 0x1a6bff, 0.99));
+      grupoRota3D.add(criarFaixa(0.50, 0.15, 0x8be2ff, 0.94));
 
       // Chevrons direcionais brancos suaves espaçados ao longo da rota (máx 45)
       const chevrons = [];
@@ -1008,32 +1120,32 @@
         while (cur <= seg && chevrons.length < 45) {
           const f = cur / seg;
           chevrons.push({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, ang });
-          cur += 26;
+          cur += 24;
         }
         acum = cur - seg;
       }
       if (chevrons.length) {
         const shp = new THREE.Shape();
-        shp.moveTo(0, 1.35);
-        shp.lineTo(1.05, -0.55);
-        shp.lineTo(0.58, -0.55);
-        shp.lineTo(0, 0.42);
-        shp.lineTo(-0.58, -0.55);
-        shp.lineTo(-1.05, -0.55);
+        shp.moveTo(0, 1.25);
+        shp.lineTo(0.95, -0.50);
+        shp.lineTo(0.52, -0.50);
+        shp.lineTo(0, 0.38);
+        shp.lineTo(-0.52, -0.50);
+        shp.lineTo(-0.95, -0.50);
         shp.closePath();
         const chevGeo = new THREE.ShapeGeometry(shp);
         chevGeo.rotateX(Math.PI / 2); // plano XZ apontando para +Z
         const chevMat = new THREE.MeshBasicMaterial({
           color: 0xffffff,
           transparent: true,
-          opacity: 0.78,
+          opacity: 0.80,
           side: THREE.DoubleSide,
           depthWrite: false
         });
         const instChev = new THREE.InstancedMesh(chevGeo, chevMat, chevrons.length);
         const dummy = new THREE.Object3D();
         for (let i = 0; i < chevrons.length; i++) {
-          dummy.position.set(chevrons[i].x, 0.26, chevrons[i].z);
+          dummy.position.set(chevrons[i].x, 0.19, chevrons[i].z);
           dummy.rotation.set(0, chevrons[i].ang, 0);
           dummy.scale.setScalar(1);
           dummy.updateMatrix();
@@ -1046,8 +1158,9 @@
       map.triggerRepaint();
     }
 
-    // Constrói arquitetura 3D real por InstancedMesh (casas com telhado inclinado, prédios com janelas e cobertura, comércios com vitrine e toldo)
+    // Constrói arquitetura 3D real por InstancedMesh (casas com telhado + quintal verde, prédios com janelas/cobertura + calçada, comércios com vitrine/toldo + calçada)
     function atualizarEdificacoes3D(itens) {
+      ultimosDados.edificacoes = Array.isArray(itens) ? itens : null;
       limparGrupo(grupoArquitetura, true);
       registroArq = null;
       if (!Array.isArray(itens) || !itens.length) {
@@ -1077,21 +1190,33 @@
 
       const registros = []; // [{ x, z, raio, oculto, camadas: [{ s, g, idx, mat }] }]
 
-      // 1) CASAS: paredes quentes coloridas com janelas/porta + telhado inclinado de duas águas (terracota/telha/ardósia)
+      // 1) CASAS: base de gramado verde vivo + paredes quentes coloridas com janelas + telhado inclinado de duas águas (terracota/telha/ardósia)
       if (casas.length) {
+        const instJardim = new THREE.InstancedMesh(geoCaixaUnit, matJardimSolido, casas.length);
+        instJardim.frustumCulled = false;
+        grupoArquitetura.add(instJardim);
         const parCorpo = criarParInst(geoCaixaUnit, matCasaSolido, matCasaGhost, casas.length);
         const parTelhado = criarParInst(geoTelhadoUnit, matTelhadoSolido, matTelhadoGhost, casas.length);
         const tonsParede = [0xfff2dc, 0xfde2c4, 0xdceefd, 0xddf4e4, 0xf9dfe4, 0xf7ebd0];
         const tonsTelhado = [0xd1522b, 0xdd6b39, 0xa85532, 0x4b647d, 0xc24129];
+        const tonsJardim = [0x76e088, 0x67d479, 0x82e693];
 
         for (let i = 0; i < casas.length; i++) {
           const it = casas[i];
           const loc = lngLatParaLocalMetros(it.lon, it.lat);
-          const altCorpo = Math.max(3.4, it.altura * 0.72);
-          const altTelh = Math.max(1.8, Math.min(3.5, it.profundidade * 0.25));
+          const altCorpo = Math.max(3.6, it.altura * 0.72);
+          const altTelh = Math.max(1.9, Math.min(3.5, it.profundidade * 0.27));
           const rotY = it.rotRad;
 
-          dummy.position.set(loc.x, 0, loc.z);
+          dummy.position.set(loc.x, 0.02, loc.z);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(it.largura * 1.36, 0.16, it.profundidade * 1.36);
+          dummy.updateMatrix();
+          instJardim.setMatrixAt(i, dummy.matrix);
+          cor.setHex(tonsJardim[it.semente % tonsJardim.length]);
+          instJardim.setColorAt(i, cor);
+
+          dummy.position.set(loc.x, 0.16, loc.z);
           dummy.rotation.set(0, rotY, 0);
           dummy.scale.set(it.largura, altCorpo, it.profundidade);
           dummy.updateMatrix();
@@ -1099,7 +1224,7 @@
           parCorpo.s.setMatrixAt(i, mCorpo);
           parCorpo.g.setMatrixAt(i, matZero);
 
-          dummy.position.set(loc.x, altCorpo, loc.z);
+          dummy.position.set(loc.x, altCorpo + 0.16, loc.z);
           dummy.rotation.set(0, rotY, 0);
           dummy.scale.set(it.largura, altTelh, it.profundidade);
           dummy.updateMatrix();
@@ -1125,6 +1250,8 @@
             ]
           });
         }
+        instJardim.instanceMatrix.needsUpdate = true;
+        if (instJardim.instanceColor) instJardim.instanceColor.needsUpdate = true;
         for (const p of [parCorpo, parTelhado]) {
           p.s.instanceMatrix.needsUpdate = true;
           p.g.instanceMatrix.needsUpdate = true;
@@ -1133,17 +1260,26 @@
         }
       }
 
-      // 2) PRÉDIOS: torres com fachada envidraçada de andares + platibanda + cobertura/casa de máquinas
+      // 2) PRÉDIOS: calçada limpa + torres com fachada envidraçada de andares + platibanda + cobertura/casa de máquinas
       if (predios.length) {
+        const instCalcP = new THREE.InstancedMesh(geoCaixaUnit, matCalcadaSolido, predios.length);
+        instCalcP.frustumCulled = false;
+        grupoArquitetura.add(instCalcP);
         const parTorre = criarParInst(geoCaixaUnit, matPredioSolido, matPredioGhost, predios.length);
         const parLaje = criarParInst(geoCaixaUnit, matLajeSolido, matLajeGhost, predios.length);
         const parCob = criarParInst(geoCaixaUnit, matCoberturaSolido, matCoberturaGhost, predios.length);
-        const tonsTorre = [0xffffff, 0xeef5fc, 0xf9efe2, 0xe4f0fc, 0xf4eee4, 0xe6eff9];
+        const tonsTorre = [0xffffff, 0xe8f3fd, 0xfaeede, 0xdfeefc, 0xf5ecdf, 0xe3eef9];
 
         for (let i = 0; i < predios.length; i++) {
           const it = predios[i];
           const loc = lngLatParaLocalMetros(it.lon, it.lat);
           const rotY = it.rotRad;
+
+          dummy.position.set(loc.x, 0.02, loc.z);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(it.largura * 1.22, 0.16, it.profundidade * 1.22);
+          dummy.updateMatrix();
+          instCalcP.setMatrixAt(i, dummy.matrix);
 
           dummy.position.set(loc.x, 0, loc.z);
           dummy.rotation.set(0, rotY, 0);
@@ -1186,6 +1322,7 @@
             ]
           });
         }
+        instCalcP.instanceMatrix.needsUpdate = true;
         for (const p of [parTorre, parLaje, parCob]) {
           p.s.instanceMatrix.needsUpdate = true;
           p.g.instanceMatrix.needsUpdate = true;
@@ -1194,8 +1331,11 @@
         }
       }
 
-      // 3) ESTABELECIMENTOS / COMÉRCIO: fachada com vitrine iluminada + toldo colorido inclinado + letreiro no topo
+      // 3) ESTABELECIMENTOS / COMÉRCIO: calçada limpa + fachada com vitrine iluminada + toldo colorido inclinado + letreiro no topo
       if (comercios.length) {
+        const instCalcC = new THREE.InstancedMesh(geoCaixaUnit, matCalcadaSolido, comercios.length);
+        instCalcC.frustumCulled = false;
+        grupoArquitetura.add(instCalcC);
         const parCom = criarParInst(geoCaixaUnit, matComercioSolido, matComercioGhost, comercios.length);
         const parToldo = criarParInst(geoToldoUnit, matToldoSolido, matToldoGhost, comercios.length);
         const parTesteira = criarParInst(geoCaixaUnit, matToldoSolido, matToldoGhost, comercios.length);
@@ -1208,6 +1348,12 @@
           const rotY = it.rotRad;
           const sinR = Math.sin(rotY);
           const cosR = Math.cos(rotY);
+
+          dummy.position.set(loc.x, 0.02, loc.z);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(it.largura * 1.24, 0.16, it.profundidade * 1.24);
+          dummy.updateMatrix();
+          instCalcC.setMatrixAt(i, dummy.matrix);
 
           dummy.position.set(loc.x, 0, loc.z);
           dummy.rotation.set(0, rotY, 0);
@@ -1257,6 +1403,7 @@
             ]
           });
         }
+        instCalcC.instanceMatrix.needsUpdate = true;
         for (const p of [parCom, parToldo, parTesteira]) {
           p.s.instanceMatrix.needsUpdate = true;
           p.g.instanceMatrix.needsUpdate = true;
@@ -1308,6 +1455,7 @@
     }
 
     function atualizarSemaforos3D(pontos) {
+      ultimosDados.semaforos = Array.isArray(pontos) ? pontos : null;
       limparGrupo(grupoSemaforos, false);
       if (!Array.isArray(pontos) || !pontos.length) return;
       for (const p of pontos.slice(0, 36)) {
@@ -1320,11 +1468,12 @@
       map.triggerRepaint();
     }
 
-    // Árvores 3D em InstancedMesh (3 draw calls no total) com copas verdes vibrantes em parques/árvores reais do OSM
+    // Árvores 3D em InstancedMesh (3 draw calls no total) com copas verdes vibrantes em parques/árvores reais do OSM e calçadas
     function atualizarArvores3D(pontos) {
+      ultimosDados.arvores = Array.isArray(pontos) ? pontos : null;
       limparGrupo(grupoArvores, false);
       if (!Array.isArray(pontos) || !pontos.length) return;
-      const count = Math.min(pontos.length, 80);
+      const count = Math.min(pontos.length, 96);
 
       const troncoGeo = new THREE.CylinderGeometry(0.22, 0.34, 2.5, 6);
       troncoGeo.translate(0, 1.25, 0);
@@ -1377,6 +1526,7 @@
 
     // Postes de iluminação 3D leves em InstancedMesh (2 draw calls no total) ao longo da calçada da rota
     function atualizarPostes3D(pontos) {
+      ultimosDados.postes = Array.isArray(pontos) ? pontos : null;
       limparGrupo(grupoPostes, false);
       if (!Array.isArray(pontos) || !pontos.length) return;
       const count = Math.min(pontos.length, 36);
@@ -1410,13 +1560,31 @@
       map.triggerRepaint();
     }
 
-    // Escala Y negativa padrão MapLibre+Three.js: corrige o sistema mão-esquerda do Mercator (+Y=Sul) para que
-    // TODAS as faces externas de casas, telhados, prédios, lojas e do carro 3D sejam renderizadas corretamente!
-    const baseTransform = new THREE.Matrix4()
+    // Escala Y negativa padrão MapLibre+Three.js + re-ancoragem dinâmica: mantém precisão float32 perfeita
+    // mesmo quando o GPS salta de outra cidade e evita espigões/deformação no zoom!
+    let baseTransform = new THREE.Matrix4()
       .makeTranslation(originMerc.x, originMerc.y, originMerc.z)
       .scale(new THREE.Vector3(meterScale, -meterScale, meterScale))
       .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
     const tmpMat = new THREE.Matrix4();
+
+    function reancorarOrigem(novoPos, reconstruirAgora) {
+      if (!novoPos || !Number.isFinite(Number(novoPos.lat)) || !Number.isFinite(Number(novoPos.lon))) return;
+      ancoraLatLon = { lat: Number(novoPos.lat), lon: Number(novoPos.lon) };
+      originMerc = window.maplibregl.MercatorCoordinate.fromLngLat([ancoraLatLon.lon, ancoraLatLon.lat], 0);
+      meterScale = originMerc.meterInMercatorCoordinateUnits();
+      baseTransform = new THREE.Matrix4()
+        .makeTranslation(originMerc.x, originMerc.y, originMerc.z)
+        .scale(new THREE.Vector3(meterScale, -meterScale, meterScale))
+        .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+      if (reconstruirAgora) {
+        if (ultimosDados.rota) atualizarRota3D(ultimosDados.rota);
+        if (ultimosDados.edificacoes) atualizarEdificacoes3D(ultimosDados.edificacoes);
+        if (ultimosDados.semaforos) atualizarSemaforos3D(ultimosDados.semaforos);
+        if (ultimosDados.arvores) atualizarArvores3D(ultimosDados.arvores);
+        if (ultimosDados.postes) atualizarPostes3D(ultimosDados.postes);
+      }
+    }
 
     let renderer = null;
     let disposed = false;
@@ -1445,12 +1613,22 @@
 
         if (estado.dirigindo && estado.seguirCamera && estado.camSeguindoCarro && map.getCenter) {
           const c = map.getCenter();
-          carLat = c.lat;
-          carLon = c.lng;
-          carHead = ((map.getBearing() % 360) + 360) % 360;
-          posVisual.lat = carLat;
-          posVisual.lon = carLon;
-          posVisual.heading = carHead;
+          const distCentroAlvo = G.haversineMetros({ lat: c.lat, lon: c.lng }, posAlvo);
+          if (distCentroAlvo <= 65) {
+            carLat = c.lat;
+            carLon = c.lng;
+            carHead = ((map.getBearing() % 360) + 360) % 360;
+            posVisual.lat = carLat;
+            posVisual.lon = carLon;
+            posVisual.heading = carHead;
+          } else {
+            carLat = posAlvo.lat;
+            carLon = posAlvo.lon;
+            carHead = posAlvo.heading;
+            posVisual.lat = carLat;
+            posVisual.lon = carLon;
+            posVisual.heading = carHead;
+          }
         } else {
           const agora = performance.now();
           const dt = ultimoRenderMs ? Math.min(0.45, Math.max(0.012, (agora - ultimoRenderMs) / 1000)) : 0.05;
@@ -1484,14 +1662,16 @@
         }
 
         const locCarro = lngLatParaLocalMetros(carLon, carLat);
-        carroGrupo.position.set(locCarro.x, 0.18, locCarro.z);
+        carroGrupo.position.set(locCarro.x, 0.16, locCarro.z);
         carroGrupo.rotation.y = Math.PI - (carHead * Math.PI) / 180;
 
         // Oclusão cirúrgica em tempo real (transparência SÓ no prédio entre câmera e carro)
         atualizarOclusaoArquitetura3D(locCarro);
 
-        const zoom = map.getZoom ? map.getZoom() : 18.8;
-        const escalaCarro = Math.max(2.9, Math.min(6.4, Math.pow(2, 18.85 - zoom) * 3.15));
+        const zoom = map.getZoom ? map.getZoom() : 19.2;
+        const escalaCarro = G.calcularEscalaCarro3D
+          ? G.calcularEscalaCarro3D(zoom)
+          : Math.max(0.95, Math.min(6.2, Math.pow(2, 19.1 - zoom) * 2.45));
         carroGrupo.scale.setScalar(escalaCarro);
 
         tmpMat.fromArray(matrix).multiply(baseTransform);
@@ -1544,8 +1724,12 @@
     return {
       setCarro(pos, heading, imediato) {
         if (!pos || pos.lat == null || pos.lon == null) return;
-        posAlvo.lat = Number(pos.lat);
-        posAlvo.lon = Number(pos.lon);
+        const pNovo = { lat: Number(pos.lat), lon: Number(pos.lon) };
+        if (G.haversineMetros(ancoraLatLon, pNovo) > 900) {
+          reancorarOrigem(pNovo, true);
+        }
+        posAlvo.lat = pNovo.lat;
+        posAlvo.lon = pNovo.lon;
         if (Number.isFinite(heading)) posAlvo.heading = heading;
         if (imediato) {
           posVisual.lat = posAlvo.lat;
@@ -1578,6 +1762,10 @@
     estado.prediosLocalSeq++;
     estado.fonteVetorialGL = null;
     estado.edificacoes3D = [];
+    estado.edificacoesReaisOSM = [];
+    estado.corredorEdificacoes = [];
+    estado.arvoresCorredor = [];
+    estado.corredorCentroPos = null;
     estado.filtroDistanciaPrediosPos = null;
     try { if (estado.mapGL) { estado.mapGL.remove(); estado.mapGL = null; } } catch (e) { estado.mapGL = null; }
     try {
@@ -1616,15 +1804,15 @@
     } catch (e) {}
 
     try {
-      // 2) Céu azul amplo e limpo sem neblina lavada sobre o chão (padrão das referências)
+      // 2) Céu azul de verdade, vivo e amplo, com zero neblina lavada sobre o chão (padrão das referências)
       if (typeof map.setSky === 'function') {
         map.setSky({
-          'sky-color': '#388cf6',
-          'sky-horizon-blend': 0.34,
-          'horizon-color': '#d4eaff',
-          'horizon-fog-blend': 0.14,
-          'fog-color': '#dceeff',
-          'fog-ground-blend': 0.02
+          'sky-color': '#1c76f4',
+          'sky-horizon-blend': 0.42,
+          'horizon-color': '#99d2ff',
+          'horizon-fog-blend': 0.06,
+          'fog-color': '#b8deff',
+          'fog-ground-blend': 0.0
         });
       }
     } catch (e) {}
@@ -1662,37 +1850,37 @@
       estado.corPrediosExpr = corPrediosExpressao;
       estado.alturaPrediosBaseExpr = alturaPrediosExpressao;
 
-      // 3) Paleta viva de cidade diurna (quarteirões quentes, parques verde-esmeralda vivos, água azul e rótulos nítidos)
+      // 3) Paleta viva de cidade diurna (chão fresco sem tom bege lavado, parques verde-esmeralda vivos, água azul e rótulos nítidos)
       for (const l of layers) {
         if (l.type === 'background') {
-          try { map.setPaintProperty(l.id, 'background-color', '#edf1e7'); } catch (e) {}
+          try { map.setPaintProperty(l.id, 'background-color', '#d9e9da'); } catch (e) {}
         } else if (l.type === 'fill' && /park/i.test(l.id)) {
           try {
-            map.setPaintProperty(l.id, 'fill-color', '#63dd7e');
-            map.setPaintProperty(l.id, 'fill-opacity', 0.98);
-            map.setPaintProperty(l.id, 'fill-outline-color', '#3ec05c');
+            map.setPaintProperty(l.id, 'fill-color', '#56d973');
+            map.setPaintProperty(l.id, 'fill-opacity', 0.99);
+            map.setPaintProperty(l.id, 'fill-outline-color', '#34b550');
           } catch (e) {}
         } else if (l.type === 'fill' && /wood|forest/i.test(l.id)) {
           try {
-            map.setPaintProperty(l.id, 'fill-color', '#47c462');
-            map.setPaintProperty(l.id, 'fill-opacity', 0.98);
+            map.setPaintProperty(l.id, 'fill-color', '#3cbd59');
+            map.setPaintProperty(l.id, 'fill-opacity', 0.99);
           } catch (e) {}
         } else if (l.type === 'fill' && /grass|green|pitch|cemetery|meadow/i.test(l.id)) {
           try {
-            map.setPaintProperty(l.id, 'fill-color', '#8aeb99');
-            map.setPaintProperty(l.id, 'fill-opacity', 0.96);
+            map.setPaintProperty(l.id, 'fill-color', '#7ee890');
+            map.setPaintProperty(l.id, 'fill-opacity', 0.98);
           } catch (e) {}
         } else if (l.type === 'fill' && /^water$/i.test(l.id)) {
-          try { map.setPaintProperty(l.id, 'fill-color', '#42b3ff'); } catch (e) {}
+          try { map.setPaintProperty(l.id, 'fill-color', '#35adff'); } catch (e) {}
         } else if (l.type === 'line' && /waterway/i.test(l.id)) {
-          try { map.setPaintProperty(l.id, 'line-color', '#42b3ff'); } catch (e) {}
+          try { map.setPaintProperty(l.id, 'line-color', '#35adff'); } catch (e) {}
         } else if (l.type === 'fill' && /landuse_hospital|landuse_school|landuse-hospital|landuse-school/i.test(l.id)) {
-          try { map.setPaintProperty(l.id, 'fill-color', '#dde8f6'); } catch (e) {}
+          try { map.setPaintProperty(l.id, 'fill-color', '#d4e4f7'); } catch (e) {}
         } else if (l.type === 'fill' && /^building(-top)?$/i.test(l.id)) {
           try {
             map.setLayerZoomRange(l.id, 13.5, 14.8);
-            map.setPaintProperty(l.id, 'fill-color', '#d6e1ee');
-            map.setPaintProperty(l.id, 'fill-outline-color', '#b5c6db');
+            map.setPaintProperty(l.id, 'fill-color', '#d2dfee');
+            map.setPaintProperty(l.id, 'fill-outline-color', '#b0c3da');
           } catch (e) {}
         } else if (l.type === 'symbol' && /^poi/i.test(l.id) && !/park|transit|rail|metro|station/i.test(l.id)) {
           try { map.setLayoutProperty(l.id, 'visibility', 'none'); } catch (e) {}
@@ -1705,7 +1893,7 @@
         }
       }
 
-      // 3b) Quarteirões urbanos distintos (residenciais verde-creme suaves, comerciais azul-claro)
+      // 3b) Quarteirões urbanos distintos (residenciais verde-fresco, comerciais azul-claro)
       if (fonteVetorial && !map.getLayer('radar-quarteiroes-urbanos')) {
         const camadaPark = layers.find(l => l.id === 'park');
         try {
@@ -1719,18 +1907,18 @@
             paint: {
               'fill-color': [
                 'match', ['get', 'class'],
-                'commercial', '#dde9f7',
-                'retail', '#dde9f7',
-                'industrial', '#dfe5ec',
-                '#e0edd5'
+                'commercial', '#d2e3f5',
+                'retail', '#d2e3f5',
+                'industrial', '#d4dfe8',
+                '#cfe5d0'
               ],
-              'fill-opacity': 0.9
+              'fill-opacity': 0.94
             }
           }, camadaPark ? camadaPark.id : undefined);
         } catch (e) {}
       }
 
-      // 4) Skyline distante leve (MapLibre fill-extrusion acima de 195m do carro); perto do carro entram as casas com telhado, prédios com janelas e comércios 3D do Three.js!
+      // 4) Skyline distante leve (MapLibre fill-extrusion acima de 245m do carro); perto do carro (0..245m) entra a cidade 3D detalhada do Three.js!
       const extrusoes = layers.filter(l => l.type === 'fill-extrusion');
       estado.camadasPrediosGL = [];
 
@@ -1738,7 +1926,7 @@
         for (const ext of extrusoes) {
           try {
             const baseFilter = ['!', ['has', 'hide_3d']];
-            map.setLayerZoomRange(ext.id, 14.8, 24);
+            map.setLayerZoomRange(ext.id, 15.2, 24);
             map.setFilter(ext.id, baseFilter);
             map.setPaintProperty(ext.id, 'fill-extrusion-color', corPrediosExpressao);
             map.setPaintProperty(ext.id, 'fill-extrusion-height', alturaPrediosExpressao);
@@ -1756,7 +1944,7 @@
             source: fonteVetorial,
             'source-layer': 'building',
             type: 'fill-extrusion',
-            minzoom: 14.8,
+            minzoom: 15.2,
             filter: baseFilter,
             paint: {
               'fill-extrusion-color': corPrediosExpressao,
@@ -1913,8 +2101,8 @@
     }, camadaAntes);
   }
 
-  // Separação limpa entre a cidade 3D arquitetônica detalhada ao redor do carro (raio ~195m no Three.js)
-  // e o skyline distante no MapLibre (>195m): zero sobreposição de blocos cinza perto do carro e zero paredes pretas na lente!
+  // Separação limpa entre a cidade 3D arquitetônica detalhada ao redor do carro (raio ~245m no Three.js)
+  // e o skyline distante no MapLibre (>245m): zero sobreposição de blocos cinza perto do carro e zero paredes na lente!
   function atualizarFiltroSkylineDistante(pos, forcar) {
     if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.camadasPrediosGL.length || !pos) return;
     if (estado.edificacoes3D.length < 6) return;
@@ -1925,18 +2113,43 @@
     for (const par of estado.camadasPrediosGL) {
       try {
         if (map.getLayer(par.mainId)) {
-          map.setFilter(par.mainId, ['all', par.baseFilter, ['>=', ['distance', ponto], 195]]);
+          map.setFilter(par.mainId, ['all', par.baseFilter, ['>=', ['distance', ponto], 245]]);
         }
       } catch (e) {}
     }
     estado.filtroDistanciaPrediosPos = { lat: Number(pos.lat), lon: Number(pos.lon) };
   }
 
-  // Extração instantânea (0ms de rede) de edificações reais dos tiles vetoriais já carregados perto do carro,
-  // garantindo casas com telhado e prédios com janelas imediatos enquanto o Overpass enriquece com lojas/comércios reais.
+  // Coleta vias reais carregadas nos tiles vetoriais perto do carro para impedir que qualquer cenário 3D encoste em ruas transversais
+  function coletarViasTransversaisProximas(pos) {
+    if (!estado.mapGL || !estado.fonteVetorialGL || !pos) return [];
+    const vias = [];
+    try {
+      const feats = estado.mapGL.querySourceFeatures(estado.fonteVetorialGL, { sourceLayer: 'transportation' });
+      if (!Array.isArray(feats) || !feats.length) return vias;
+      for (const f of feats) {
+        const cls = f && f.properties && f.properties.class;
+        if (cls === 'path' || cls === 'footway' || cls === 'track') continue;
+        const g = f && f.geometry;
+        if (!g) continue;
+        const linhas = g.type === 'LineString' ? [g.coordinates] : (g.type === 'MultiLineString' ? g.coordinates : []);
+        for (const l of linhas) {
+          if (!Array.isArray(l) || l.length < 2) continue;
+          const p0 = l[0];
+          if (!Array.isArray(p0) || p0.length < 2) continue;
+          if (G.haversineMetros(pos, { lat: p0[1], lon: p0[0] }) > 360) continue;
+          vias.push(l);
+          if (vias.length >= 42) return vias;
+        }
+      }
+    } catch (e) {}
+    return vias;
+  }
+
+  // Extração instantânea (0ms de rede) de edificações reais dos tiles vetoriais já carregados perto do carro
   function extrairEdificacoesDeTilesVetoriais(pos) {
     if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.cena3D || !estado.fonteVetorialGL || !pos || !G.extrairEdificacoes3DOSM) return;
-    if (estado.edificacoes3D.length >= 25) return;
+    if (estado.edificacoesReaisOSM.length >= 18) return;
     const map = estado.mapGL;
     try {
       const feats = map.querySourceFeatures(estado.fonteVetorialGL, { sourceLayer: 'building' });
@@ -1954,7 +2167,7 @@
         if (vistos.has(chave)) continue;
         vistos.add(chave);
         const dist = G.haversineMetros(pos, { lat: p0[1], lon: p0[0] });
-        if (dist > 230) continue;
+        if (dist > 245) continue;
         const props = f.properties || {};
         elems.push({
           type: 'way',
@@ -1970,16 +2183,66 @@
       }
       if (!elems.length) return;
       const itens = G.extrairEdificacoes3DOSM(elems, pos, 130);
-      if (itens.length && estado.edificacoes3D.length < itens.length) {
-        estado.edificacoes3D = itens;
-        estado.cena3D.setEdificacoes(itens);
-        atualizarFiltroSkylineDistante(pos, true);
+      if (itens.length > estado.edificacoesReaisOSM.length) {
+        estado.edificacoesReaisOSM = itens;
       }
     } catch (e) {}
   }
 
-  // Carregamento progressivo leve ao redor do carro (célula de ~235m): traz prédios reais + lojas/restaurantes/estabelecimentos + árvores + semáforos do OSM
-  // sem baixar a cidade inteira e sem engasgar o celular durante a direção!
+  // Composição híbrida instantânea (0ms): une edificações reais do OSM (sempre prioritárias) + preenchimento arquitetônico
+  // visual ao longo dos dois lados da rota real em trechos sem cobertura OSM, garantindo cidade 3D cheia e colorida perto do carro!
+  function comporCenaCidade3D(pos, forcarCorredor) {
+    if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.cena3D || !pos) return;
+    extrairEdificacoesDeTilesVetoriais(pos);
+
+    const coordsRota = estado.rota && Array.isArray(estado.rota.coords) && estado.rota.coords.length >= 2
+      ? estado.rota.coords
+      : null;
+
+    if (coordsRota && G.gerarCenarioCorredorRota3D) {
+      const precisava = forcarCorredor
+        || !estado.corredorCentroPos
+        || G.haversineMetros(estado.corredorCentroPos, pos) > 85;
+      if (precisava) {
+        const viasProx = coletarViasTransversaisProximas(pos);
+        const cenaCor = G.gerarCenarioCorredorRota3D({
+          coordsRota,
+          centro: pos,
+          reaisExistentes: estado.edificacoesReaisOSM,
+          viasProximas: viasProx,
+          maxEdificacoes: 78,
+          maxArvores: 44
+        });
+        estado.corredorEdificacoes = cenaCor.edificacoes || [];
+        estado.arvoresCorredor = cenaCor.arvores || [];
+        estado.corredorCentroPos = { lat: Number(pos.lat), lon: Number(pos.lon) };
+      }
+    }
+
+    const todasEdif = [...estado.edificacoesReaisOSM, ...estado.corredorEdificacoes];
+    estado.edificacoes3D = todasEdif;
+    estado.cena3D.setEdificacoes(todasEdif);
+    if (todasEdif.length) {
+      registrarMarcoPerf('cidade3DProntaMs', { edificacoesCount: todasEdif.length });
+    } else {
+      perf.edificacoesCount = 0;
+    }
+
+    const mapaArv = new Map();
+    for (const a of [...estado.arvoresOSM, ...estado.arvoresCorredor]) {
+      const k = `${Math.round(a.lat * 20000)},${Math.round(a.lon * 20000)}`;
+      if (!mapaArv.has(k)) mapaArv.set(k, a);
+    }
+    estado.cena3D.setArvores(Array.from(mapaArv.values()).slice(0, 96));
+
+    if (coordsRota && G.gerarPostesAoLongoDaRota) {
+      estado.cena3D.setPostes(G.gerarPostesAoLongoDaRota(coordsRota, 36, pos));
+    }
+    atualizarFiltroSkylineDistante(pos, !!forcarCorredor);
+  }
+
+  // Carregamento progressivo leve ao redor do carro (célula de ~245m): traz prédios reais + lojas/restaurantes/estabelecimentos + árvores + semáforos do OSM
+  // e atualiza a cena híbrida imediatamente quando chegam, sem congelar o celular!
   async function carregarCidadeProgressivaAoRedor(pos, forcar) {
     if (estado.modoMapa !== '3d' || !estado.mapGL || !estado.cena3D || !pos || !G.extrairEdificacoes3DOSM) return;
     if (!forcar && estado.prediosLocalPos && G.haversineMetros(estado.prediosLocalPos, pos) < 135) return;
@@ -1991,10 +2254,10 @@
     const lat = Number(pos.lat).toFixed(5);
     const lon = Number(pos.lon).toFixed(5);
     const q = `[out:json][timeout:6];
-      way["building"](around:235,${lat},${lon});out body geom 135;
-      (node["shop"](around:235,${lat},${lon});node["amenity"](around:235,${lat},${lon});node["tourism"](around:235,${lat},${lon});node["office"](around:235,${lat},${lon}););out body 65;
-      node["natural"="tree"](around:235,${lat},${lon});out body 40;
-      node["highway"="traffic_signals"](around:235,${lat},${lon});out body 15;`;
+      way["building"](around:245,${lat},${lon});out body geom 135;
+      (node["shop"](around:245,${lat},${lon});node["amenity"](around:245,${lat},${lon});node["tourism"](around:245,${lat},${lon});node["office"](around:245,${lat},${lon}););out body 65;
+      node["natural"="tree"](around:245,${lat},${lon});out body 40;
+      node["highway"="traffic_signals"](around:245,${lat},${lon});out body 15;`;
 
     for (const url of OVERPASS_AMBIENTE) {
       const ctrl = new AbortController();
@@ -2014,13 +2277,13 @@
 
         const itens = G.extrairEdificacoes3DOSM(elems, pos, 145);
         if (itens.length) {
-          estado.edificacoes3D = itens;
-          estado.cena3D.setEdificacoes(itens);
+          estado.edificacoesReaisOSM = itens;
           estado.prediosLocalPos = { lat: Number(pos.lat), lon: Number(pos.lon) };
-          atualizarFiltroSkylineDistante(pos, true);
+          comporCenaCidade3D(pos, true);
+          registrarMarcoPerf('osmRealProntoMs', { edificacoesReaisCount: itens.length });
         }
 
-        // Mescla árvores e semáforos locais reais caso o carregamento da rota ainda não tenha trazido tudo
+        // Mescla árvores e semáforos locais reais
         const arvLocais = elems
           .filter(e => e.type === 'node' && e.tags && e.tags.natural === 'tree' && e.lat != null && e.lon != null)
           .map(e => ({ lat: e.lat, lon: e.lon, escala: 1.0 }));
@@ -2031,7 +2294,7 @@
             if (!mapaArv.has(k)) mapaArv.set(k, a);
           }
           estado.arvoresOSM = Array.from(mapaArv.values()).slice(0, 96);
-          estado.cena3D.setArvores(estado.arvoresOSM);
+          comporCenaCidade3D(pos, false);
         }
 
         const semLocais = elems
@@ -2060,7 +2323,7 @@
 
   function calcularPaddingCamera(ratio) {
     if (!estado.paddingCacheH) atualizarCacheAlturaMapa();
-    return { top: Math.round(estado.paddingCacheH * (ratio || 0.36)), bottom: 0, left: 0, right: 0 };
+    return { top: Math.round(estado.paddingCacheH * (ratio || 0.40)), bottom: 0, left: 0, right: 0 };
   }
 
   async function montarMapa3D() {
@@ -2069,7 +2332,8 @@
     carregarCSS(MAPLIBRE_CSS);
     const [okLib] = await Promise.all([
       carregarScript(MAPLIBRE_JS, () => !!window.maplibregl, 8000),
-      carregarScript(THREE_CDN, () => !!window.THREE, 6500)
+      carregarScript(THREE_CDN, () => !!window.THREE, 6500),
+      precarregarEstiloJSON(ESTILOS_3D[0])
     ]);
     if (seq !== estado.mapaSeq || !estado.aberto) return false;
     if (!okLib || !window.maplibregl) return false;
@@ -2082,6 +2346,10 @@
 
     for (const estiloUrl of ESTILOS_3D) {
       if (seq !== estado.mapaSeq || !estado.aberto) return false;
+      const cacheado = estiloCache.get(estiloUrl);
+      const estiloObj = (cacheado && typeof cacheado.then !== 'function' && cacheado.sources)
+        ? JSON.parse(JSON.stringify(cacheado))
+        : estiloUrl;
       const ok = await new Promise(resolve => {
         let finalizado = false;
         let map = null;
@@ -2095,21 +2363,23 @@
           }
           resolve(v);
         };
-        const t = setTimeout(() => concluir(false), 12000);
+        const t = setTimeout(() => concluir(false), 11000);
         try {
           map = new window.maplibregl.Map({
             container: 'gpsMapaCanvas',
-            style: estiloUrl,
+            style: estiloObj,
             center: [Number(centro.lon), Number(centro.lat)],
-            zoom: 18.6,
-            pitch: 68,
-            maxPitch: 73,
+            zoom: 19.3,
+            minZoom: 13,
+            maxZoom: 20.2,
+            pitch: 72,
+            maxPitch: 76,
             bearing: estado.headingAtual || 0,
             antialias: !softwareGL,
             pixelRatio: pixelRatioAlvo,
-            maxTileCacheSize: 48,
+            maxTileCacheSize: 44,
             refreshExpiredTiles: false,
-            fadeDuration: 100,
+            fadeDuration: 80,
             attributionControl: false
           });
           map.addControl(new window.maplibregl.AttributionControl({ compact: true }), 'bottom-right');
@@ -2125,7 +2395,7 @@
             if (!estado.aberto || !estado.dirigindo || !estado.seguirCamera) return;
             const pRef = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual);
             if (pRef) {
-              atualizarFiltroSkylineDistante(pRef, false);
+              comporCenaCidade3D(pRef, false);
               carregarCidadeProgressivaAoRedor(pRef, false);
             }
           });
@@ -2149,29 +2419,30 @@
             estado.mapGL = map;
             estado.modoMapa = '3d';
             $('gpsModoBadge').textContent = estado.usandoCarro3D ? 'Mapa 3D · Carro' : 'Mapa 3D · OSM';
-            // Já posiciona câmera baixa e próxima atrás do carro no terço inferior com céu azul amplo visível
+            // Já posiciona câmera baixa e colada atrás do carro no terço inferior com céu azul amplo visível
             map.jumpTo({
               center: [Number(centro.lon), Number(centro.lat)],
-              zoom: 18.6,
-              pitch: 68,
+              zoom: 19.3,
+              pitch: 72,
               bearing: estado.headingAtual || 0,
-              padding: calcularPaddingCamera(0.35)
+              padding: calcularPaddingCamera(0.40)
             });
-            // Se a rota já chegou antes do estilo, desenha imediatamente a fita azul 3D + postes
+            // Se a rota já chegou antes do estilo, desenha imediatamente a fita azul 3D + cidade 3D nos dois lados!
             if (estado.rota && estado.rota.coords && estado.rota.coords.length) {
               desenharRotaNoMapa();
             }
             if (estado.semaforosOSM.length || estado.arvoresOSM.length) {
               exibirAmbienteOSMNoMapa();
             }
-            // Dispara carregamento progressivo da célula local imediatamente (em paralelo com os tiles!)
+            // Dispara composição 0ms + carregamento progressivo OSM em paralelo
             const pIni = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual) || centro;
+            comporCenaCidade3D(pIni, true);
             carregarCidadeProgressivaAoRedor(pIni, true);
+            registrarMarcoPerf('mapaProntoMs');
             map.once('idle', () => {
               if (!estado.aberto || estado.mapGL !== map) return;
               const pRef = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual) || centro;
-              extrairEdificacoesDeTilesVetoriais(pRef);
-              atualizarFiltroSkylineDistante(pRef, true);
+              comporCenaCidade3D(pRef, true);
             });
             concluir(true);
           };
@@ -2238,14 +2509,12 @@
           geometry: { type: 'LineString', coordinates: coords }
         });
       }
+      const inicio = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual) || { lat: coords[0][1], lon: coords[0][0], bearing: estado.headingAtual || 0 };
       if (estado.cena3D) {
         estado.cena3D.setRota(coords);
-        if (G.gerarPostesAoLongoDaRota) {
-          estado.cena3D.setPostes(G.gerarPostesAoLongoDaRota(coords, 36));
-        }
+        comporCenaCidade3D(inicio, true);
       }
       if (!estado.dirigindo && coords.length >= 2) {
-        const inicio = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual) || { lat: coords[0][1], lon: coords[0][0], bearing: estado.headingAtual || 0 };
         const cam = G.calcularCameraInteligente({
           distanciaManobraM: 180,
           velocidadeKmh: estado.velocidadeKmh,
@@ -2253,7 +2522,7 @@
           dirigindo: false
         });
         const brg = Number.isFinite(inicio.bearing) ? inicio.bearing : (estado.headingAtual || 0);
-        const zoomAlvo = Math.min(cam.zoom, 18.7);
+        const zoomAlvo = Math.min(cam.zoom, 19.35);
         estado.mapGL.easeTo({
           center: [Number(inicio.lon), Number(inicio.lat)],
           bearing: brg,
@@ -2264,7 +2533,7 @@
         });
         setTimeout(() => {
           if (!estado.aberto || !estado.mapGL) return;
-          extrairEdificacoesDeTilesVetoriais(inicio);
+          comporCenaCidade3D(inicio, false);
           carregarCidadeProgressivaAoRedor(inicio, false);
         }, 620);
       }
@@ -2405,7 +2674,7 @@
           duration: duracaoMs,
           easing: forcar ? (t => 1 - Math.pow(1 - t, 3)) : (t => t)
         });
-        atualizarFiltroSkylineDistante(alvo, !!forcar);
+        comporCenaCidade3D(alvo, !!forcar);
         carregarCidadeProgressivaAoRedor(alvo, false);
       } else {
         estado.camSeguindoCarro = false;
@@ -2418,7 +2687,7 @@
           duration: 550,
           easing: t => 1 - Math.pow(1 - t, 3)
         });
-        atualizarFiltroSkylineDistante(alvo, !!forcar);
+        comporCenaCidade3D(alvo, !!forcar);
       }
     } else if (estado.modoMapa === '2d' && estado.mapLeaf) {
       estado.mapLeaf.setView([Number(alvo.lat), Number(alvo.lon)], Math.round(cam.zoom), { animate: false });
@@ -2434,7 +2703,12 @@
     if (estado.modoMapa === '3d' && estado.mapGL) {
       if (estado.cena3D) {
         estado.cena3D.setSemaforos(estado.semaforosOSM);
-        estado.cena3D.setArvores(estado.arvoresOSM);
+        const mapaArv = new Map();
+        for (const a of [...estado.arvoresOSM, ...estado.arvoresCorredor]) {
+          const k = `${Math.round(a.lat * 20000)},${Math.round(a.lon * 20000)}`;
+          if (!mapaArv.has(k)) mapaArv.set(k, a);
+        }
+        estado.cena3D.setArvores(Array.from(mapaArv.values()).slice(0, 96));
       } else if (window.maplibregl) {
         for (const p of estado.semaforosOSM) {
           const el = document.createElement('div');
@@ -2519,25 +2793,30 @@
     }
   }
 
-  /* ===== Roteamento OSRM público com retry e espelho ===== */
+  /* ===== Roteamento OSRM público com retry rápido e espelho independente ===== */
   async function buscarRotaOSRM(origemPos, destinoPos) {
     if (estado.abortRota) { try { estado.abortRota.abort(); } catch (e) {} }
-    const ctrl = new AbortController();
-    estado.abortRota = ctrl;
+    const mestreCtrl = new AbortController();
+    estado.abortRota = mestreCtrl;
     const tentativas = [
-      { base: OSRM_SERVIDORES[0], espera: 0 },
-      { base: OSRM_SERVIDORES[1], espera: 400 },
-      { base: OSRM_SERVIDORES[0], espera: 900 }
+      { base: OSRM_SERVIDORES[0], espera: 0, timeoutMs: 4800 },
+      { base: OSRM_SERVIDORES[1], espera: 150, timeoutMs: 5500 },
+      { base: OSRM_SERVIDORES[0], espera: 450, timeoutMs: 7000 }
     ];
     let ultimoErro = 'serviço de rotas indisponível';
     for (const tent of tentativas) {
-      if (ctrl.signal.aborted) throw new Error('cancelado');
+      if (mestreCtrl.signal.aborted) throw new Error('cancelado');
       if (tent.espera) await new Promise(ok => setTimeout(ok, tent.espera));
+      if (mestreCtrl.signal.aborted) throw new Error('cancelado');
       const url = `${tent.base}/${Number(origemPos.lon).toFixed(6)},${Number(origemPos.lat).toFixed(6)};${Number(destinoPos.lon).toFixed(6)},${Number(destinoPos.lat).toFixed(6)}?overview=full&geometries=geojson&steps=true`;
-      const timer = setTimeout(() => ctrl.abort(), 8500);
+      const tentCtrl = new AbortController();
+      const repassarAbort = () => tentCtrl.abort();
+      mestreCtrl.signal.addEventListener('abort', repassarAbort, { once: true });
+      const timer = setTimeout(() => tentCtrl.abort(), tent.timeoutMs);
       try {
-        const r = await fetch(url, { signal: ctrl.signal });
+        const r = await fetch(url, { signal: tentCtrl.signal });
         clearTimeout(timer);
+        mestreCtrl.signal.removeEventListener('abort', repassarAbort);
         if (!r.ok) { ultimoErro = `OSRM respondeu ${r.status}`; continue; }
         const j = await r.json();
         const route = j && j.routes && j.routes[0];
@@ -2554,7 +2833,8 @@
         };
       } catch (e) {
         clearTimeout(timer);
-        if (e.name === 'AbortError' && !estado.aberto) throw e;
+        mestreCtrl.signal.removeEventListener('abort', repassarAbort);
+        if (mestreCtrl.signal.aborted && !estado.aberto) throw e;
         ultimoErro = e.name === 'AbortError' ? 'tempo esgotado' : (e.message || 'falha de rede');
       }
     }
@@ -2684,6 +2964,7 @@
       }
       if (estado.usandoGpsReal) mostrarAviso('', false);
       desenharRotaNoMapa();
+      registrarMarcoPerf('rotaProntaMs');
       atualizarMarcadores(true);
       atualizarHUDNavegacao(origemPos);
       if (estado.dirigindo) atualizarCameraNavegacao(origemPos, estado.headingAtual, false);
@@ -2736,16 +3017,27 @@
     }
 
     const primeiraVezGPS = !estado.usandoGpsReal;
+    const puloGrandeGPS = primeiraVezGPS || (anterior && G.haversineMetros(anterior, novaPos) > 280);
+    if (puloGrandeGPS) {
+      estado.prediosLocalTentativaMs = 0;
+      estado.prediosLocalPos = null;
+      estado.edificacoesReaisOSM = [];
+      estado.corredorEdificacoes = [];
+      estado.arvoresCorredor = [];
+      estado.corredorCentroPos = null;
+      estado.filtroDistanciaPrediosPos = null;
+    }
     estado.usandoGpsReal = true;
     estado.ultimaPos = novaPos;
     estado.ultimoGpsMs = agoraMs;
     estado.origemAtual = novaPos;
     atualizarLinksExternos();
-    atualizarMarcadores(false);
+    atualizarMarcadores(puloGrandeGPS);
 
     if (primeiraVezGPS || !estado.rota || estado.rota.linhaDireta) {
       mostrarAviso('', false);
       calcularEExibirRota(novaPos, false);
+      carregarCidadeProgressivaAoRedor(novaPos, true);
       return;
     }
 
@@ -2918,16 +3210,26 @@
     document.body.style.overflow = 'hidden';
     document.body.classList.add('gpsAberto');
 
-    // Inicia mapa 3D imersivo (com fallback automático para 2D Leaflet se WebGL/tiles falharem)
+    perf.abrirStartMs = performance.now();
+    perf.mapaProntoMs = null;
+    perf.rotaProntaMs = null;
+    perf.cidade3DProntaMs = null;
+    perf.osmRealProntoMs = null;
+    perf.edificacoesCount = 0;
+
+    // Dispara GPS + rota OSRM + mapa 3D EM PARALELO (zero fila em cascata — abre e mostra a cidade muito mais rápido!)
+    tentarObterGPS(false);
+    calcularEExibirRota(estado.origemAtual, false);
+
     const ok3D = await montarMapa3D();
     if (!estado.aberto) return;
     if (!ok3D) await montarMapa2D();
     if (!estado.aberto) return;
 
     atualizarMarcadores(true);
-    // Calcula rota imediata a partir da origem conhecida e tenta GPS real em paralelo
-    calcularEExibirRota(estado.origemAtual, false);
-    tentarObterGPS(false);
+    if (estado.rota && estado.rota.coords && estado.rota.coords.length) {
+      desenharRotaNoMapa();
+    }
   }
 
   window.RadarGPS = {

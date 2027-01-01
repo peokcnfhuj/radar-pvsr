@@ -584,38 +584,50 @@
     malaBrilho.position.set(0, 0.98, -1.90);
     grupo.add(capoBrilho, malaBrilho);
 
-    // 4) Cabine de vidro escuro panorâmico (para-brisa + laterais + vidro traseiro)
+    // 4) Cabine de vidro escuro panorâmico (saliente no vidro traseiro, para-brisa e laterais para silhueta esportiva inconfundível vista de trás)
     const vidroPerfil = new THREE.Shape();
-    vidroPerfil.moveTo(1.02, 0.96);
-    vidroPerfil.lineTo(0.40, 1.40);
-    vidroPerfil.lineTo(-0.88, 1.40);
-    vidroPerfil.lineTo(-1.62, 1.00);
+    vidroPerfil.moveTo(1.04, 0.98);
+    vidroPerfil.lineTo(0.42, 1.44);
+    vidroPerfil.lineTo(-0.92, 1.44);
+    vidroPerfil.lineTo(-1.74, 1.00);
     vidroPerfil.closePath();
     const vidroGeo = new THREE.ExtrudeGeometry(vidroPerfil, {
-      depth: 1.66,
+      depth: 1.72,
       bevelEnabled: true,
       bevelThickness: 0.05,
       bevelSize: 0.04,
       bevelSegments: 2
     });
-    vidroGeo.translate(0, 0, -0.83);
+    vidroGeo.translate(0, 0, -0.86);
     vidroGeo.rotateY(-Math.PI / 2);
     const cabineVidro = new THREE.Mesh(vidroGeo, matVidro);
-    cabineVidro.scale.set(1.02, 1.0, 1.0);
+    cabineVidro.scale.set(1.04, 1.03, 1.03);
     grupo.add(cabineVidro);
 
-    // 5) Painel de teto dourado-champagne sobre o vidro panorâmico (bem visível de cima/trás)
-    const teto = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.11, 1.38), matOuroClaro);
-    teto.position.set(0, 1.49, -0.24);
+    // Vidro traseiro fastback inclinado escuro e nítido voltado para a câmera de perseguição (-Z)
+    const vidroTraseiro = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.42, 0.72), matVidro);
+    vidroTraseiro.position.set(0, 1.24, -1.42);
+    vidroTraseiro.rotation.x = 0.56;
+    grupo.add(vidroTraseiro);
+
+    // 5) Painel de teto dourado-champagne esportivo sobre a cabine (com vinco traseiro)
+    const teto = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.10, 1.30), matOuroClaro);
+    teto.position.set(0, 1.54, -0.22);
     grupo.add(teto);
 
-    // 6) Barra luminosa traseira vermelha (assinatura de navegação 3D vista de trás) + detalhe dourado
-    const faixaTraseira = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.18, 0.10), matLanterna);
-    faixaTraseira.position.set(0, 0.80, -2.24);
-    grupo.add(faixaTraseira);
+    // 6) Traseira esportiva premium: lanternas LED vermelhas duplas + faixa central + placa escura + difusor
+    const faixaTraseira = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.15, 0.10), matLanterna);
+    faixaTraseira.position.set(0, 0.84, -2.26);
+    const blocoLanternaE = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 0.11), matLanterna);
+    blocoLanternaE.position.set(-0.66, 0.84, -2.27);
+    const blocoLanternaD = blocoLanternaE.clone();
+    blocoLanternaD.position.x = 0.66;
+    const placaTraseira = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.18, 0.08), matDetalheEscuro);
+    placaTraseira.position.set(0, 0.62, -2.26);
+    grupo.add(faixaTraseira, blocoLanternaE, blocoLanternaD, placaTraseira);
 
-    const difusorTraseiro = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.24, 0.10), matDetalheEscuro);
-    difusorTraseiro.position.set(0, 0.38, -2.23);
+    const difusorTraseiro = new THREE.Mesh(new THREE.BoxGeometry(1.70, 0.22, 0.10), matDetalheEscuro);
+    difusorTraseiro.position.set(0, 0.36, -2.25);
     grupo.add(difusorTraseiro);
 
     // 7) Faróis dianteiros + grade frontal
@@ -749,42 +761,56 @@
     hCtx.fillStyle = 'rgba(35,45,58,0.30)';
     hCtx.fillRect(0, 244, 256, 12);
 
-    // 3) Fachada de estabelecimento/comércio (256x256): vitrine iluminada ampla + janelas superiores + rodapé de contato
+    // 3) Fachada de estabelecimento/comércio (256x256): vitrine ampla iluminada, porta de entrada central, placa superior e acabamento nítido
     const cCom = document.createElement('canvas');
     cCom.width = 256;
     cCom.height = 256;
     const mCtx = cCom.getContext('2d');
-    mCtx.fillStyle = '#fafbfd';
+    mCtx.fillStyle = '#fcf8f2';
     mCtx.fillRect(0, 0, 256, 256);
-    mCtx.fillStyle = '#e5edf6';
-    mCtx.fillRect(0, 0, 256, 86);
+    // Andar superior com janelas comerciais
+    mCtx.fillStyle = '#edf3fa';
+    mCtx.fillRect(0, 0, 256, 84);
     for (let i = 0; i < 4; i++) {
-      mCtx.fillStyle = '#334e68';
-      mCtx.fillRect(16 + i * 58, 22, 44, 42);
-      mCtx.fillStyle = '#6db8f2';
-      mCtx.fillRect(20 + i * 58, 26, 36, 34);
+      mCtx.fillStyle = '#253c56';
+      mCtx.fillRect(14 + i * 59, 18, 46, 46);
+      const gu = mCtx.createLinearGradient(0, 18, 0, 64);
+      gu.addColorStop(0, '#9bd8ff');
+      gu.addColorStop(1, '#3b82c4');
+      mCtx.fillStyle = gu;
+      mCtx.fillRect(18 + i * 59, 22, 38, 38);
     }
-    // Faixa divisória do toldo
-    mCtx.fillStyle = '#cbd5e1';
-    mCtx.fillRect(0, 88, 256, 20);
-    // Vitrine comercial ampla e luminosa no térreo
-    mCtx.fillStyle = '#1e354f';
-    mCtx.fillRect(14, 118, 228, 122);
-    const gv = mCtx.createLinearGradient(14, 118, 242, 240);
-    gv.addColorStop(0, '#c8f0ff');
-    gv.addColorStop(0.45, '#6ec5fa');
-    gv.addColorStop(1, '#377fc4');
+    // Sombra projetada pelo toldo sobre a fachada
+    mCtx.fillStyle = 'rgba(20,30,48,0.22)';
+    mCtx.fillRect(0, 84, 256, 26);
+    // Vitrine comercial esquerda e direita + porta de vidro central bem legíveis
+    mCtx.fillStyle = '#1b314b';
+    mCtx.fillRect(10, 112, 236, 130);
+    // Luz quente convidativa dentro das vitrines
+    const gv = mCtx.createLinearGradient(10, 112, 246, 242);
+    gv.addColorStop(0, '#fff7d6');
+    gv.addColorStop(0.38, '#b5e8ff');
+    gv.addColorStop(1, '#4ca2e8');
     mCtx.fillStyle = gv;
-    mCtx.fillRect(20, 124, 216, 110);
-    // Montantes de alumínio + reflexo de vitrine
-    mCtx.fillStyle = '#e2e8f0';
-    mCtx.fillRect(90, 124, 5, 110);
-    mCtx.fillRect(162, 124, 5, 110);
-    mCtx.fillStyle = 'rgba(255,255,255,0.48)';
-    mCtx.fillRect(28, 132, 22, 86);
-    mCtx.fillRect(102, 132, 18, 86);
-    mCtx.fillStyle = 'rgba(25,40,60,0.32)';
-    mCtx.fillRect(0, 244, 256, 12);
+    mCtx.fillRect(16, 118, 76, 114);
+    mCtx.fillRect(164, 118, 76, 114);
+    // Porta central da loja com puxador
+    const gp = mCtx.createLinearGradient(98, 118, 158, 238);
+    gp.addColorStop(0, '#6bc2fa');
+    gp.addColorStop(1, '#245d9c');
+    mCtx.fillStyle = gp;
+    mCtx.fillRect(98, 118, 60, 120);
+    mCtx.fillStyle = '#f8fafc';
+    mCtx.fillRect(126, 118, 4, 120);
+    mCtx.fillStyle = '#fde047';
+    mCtx.fillRect(118, 174, 5, 18);
+    mCtx.fillRect(133, 174, 5, 18);
+    // Reflexo diagonal nítido nas vitrines + base
+    mCtx.fillStyle = 'rgba(255,255,255,0.52)';
+    mCtx.fillRect(24, 126, 18, 92);
+    mCtx.fillRect(172, 126, 18, 92);
+    mCtx.fillStyle = 'rgba(20,34,52,0.34)';
+    mCtx.fillRect(0, 242, 256, 14);
 
     // 4) Telhado de telhas cerâmicas/ardósia com relevo horizontal nítido
     const cTel = document.createElement('canvas');
@@ -800,11 +826,26 @@
       tCtx.fillRect(0, y + 3, 128, 2);
     }
 
+    // 5) Toldo listrado clássico de comércio (listras alternadas claras/coloridas para leitura instantânea!)
+    const cTol = document.createElement('canvas');
+    cTol.width = 128;
+    cTol.height = 64;
+    const aCtx = cTol.getContext('2d');
+    aCtx.fillStyle = '#ffffff';
+    aCtx.fillRect(0, 0, 128, 64);
+    for (let x = 0; x < 128; x += 16) {
+      aCtx.fillStyle = (x % 32 === 0) ? '#ffffff' : '#d6dce5';
+      aCtx.fillRect(x, 0, 16, 64);
+    }
+    aCtx.fillStyle = 'rgba(15,23,42,0.22)';
+    aCtx.fillRect(0, 56, 128, 8);
+
     return {
       predio: configurarTex(cPred, 1, 1),
       casa: configurarTex(cCasa, 1, 1),
       comercio: configurarTex(cCom, 1, 1),
-      telhado: configurarTex(cTel, 2, 2)
+      telhado: configurarTex(cTel, 2, 2),
+      toldo: configurarTex(cTol, 1, 1)
     };
   }
 
@@ -839,28 +880,28 @@
     return geo;
   }
 
-  // Semáforo 3D real (poste + caixa + luzes vermelha/amarela/verde) somente onde OSM registra highway=traffic_signals
+  // Semáforo 3D compacto na calçada (poste + caixa + luzes) somente onde OSM registra highway=traffic_signals
   function construirSemaforo3D(THREE) {
     const g = new THREE.Group();
     const matPoste = new THREE.MeshLambertMaterial({ color: 0x475569, emissive: 0x111827 });
     const matCaixa = new THREE.MeshLambertMaterial({ color: 0x1e293b, emissive: 0x090d16 });
 
-    const poste = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.2, 8), matPoste);
-    poste.position.y = 2.6;
-    const caixa = new THREE.Mesh(new THREE.BoxGeometry(0.86, 2.15, 0.64), matCaixa);
-    caixa.position.y = 5.4;
+    const poste = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.13, 4.4, 8), matPoste);
+    poste.position.y = 2.2;
+    const caixa = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.48, 0.42), matCaixa);
+    caixa.position.y = 4.65;
 
-    const lenteGeo = new THREE.SphereGeometry(0.24, 8, 6);
+    const lenteGeo = new THREE.SphereGeometry(0.16, 8, 6);
     const lVerm = new THREE.Mesh(lenteGeo, new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-    lVerm.position.set(0, 6.02, 0.24);
+    lVerm.position.set(0, 5.06, 0.18);
     const lAmar = new THREE.Mesh(lenteGeo, new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
-    lAmar.position.set(0, 5.40, 0.24);
+    lAmar.position.set(0, 4.65, 0.18);
     const lVerd = new THREE.Mesh(lenteGeo, new THREE.MeshBasicMaterial({ color: 0x22c55e }));
-    lVerd.position.set(0, 4.78, 0.24);
+    lVerd.position.set(0, 4.24, 0.18);
 
-    const lVermB = lVerm.clone(); lVermB.position.z = -0.24;
-    const lAmarB = lAmar.clone(); lAmarB.position.z = -0.24;
-    const lVerdB = lVerd.clone(); lVerdB.position.z = -0.24;
+    const lVermB = lVerm.clone(); lVermB.position.z = -0.18;
+    const lAmarB = lAmar.clone(); lAmarB.position.z = -0.18;
+    const lVerdB = lVerd.clone(); lVerdB.position.z = -0.18;
 
     g.add(poste, caixa, lVerm, lAmar, lVerd, lVermB, lAmarB, lVerdB);
     g.traverse(obj => { obj.frustumCulled = false; });
@@ -913,8 +954,8 @@
     const geoCaixaUnit = new THREE.BoxGeometry(1, 1, 1);
     geoCaixaUnit.translate(0, 0.5, 0);
     const geoTelhadoUnit = criarGeometriaTelhadoDuasAguas(THREE);
-    const geoToldoUnit = new THREE.BoxGeometry(1.0, 0.22, 1.35);
-    geoToldoUnit.rotateX(0.28);
+    const geoToldoUnit = new THREE.BoxGeometry(1.02, 0.30, 1.95);
+    geoToldoUnit.rotateX(0.32);
 
     // Materiais arquitetônicos compartilhados (sólidos + par translúcido só para o prédio entre câmera e carro; topo liso sem janelas)
     const matPredioLadoS = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.predio });
@@ -941,8 +982,10 @@
     const matComLadoG = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.comercio, transparent: true, opacity: 0.17, depthWrite: false });
     const matComercioSolido = [matComLadoS, matComLadoS, matTopoLisoS, matTopoLisoS, matComLadoS, matComLadoS];
     const matComercioGhost = [matComLadoG, matComLadoG, matTopoLisoG, matTopoLisoG, matComLadoG, matComLadoG];
-    const matToldoSolido = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    const matToldoGhost = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false });
+    const matToldoSolido = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.toldo });
+    const matToldoGhost = new THREE.MeshLambertMaterial({ color: 0xffffff, map: texturasArq.toldo, transparent: true, opacity: 0.18, depthWrite: false });
+    const matTesteiraSolido = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const matTesteiraGhost = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false });
     const matJardimSolido = new THREE.MeshLambertMaterial({ color: 0xffffff });
     const matCalcadaSolido = new THREE.MeshLambertMaterial({ color: 0xdbe6f0 });
 
@@ -951,6 +994,7 @@
       matLajeSolido, matLajeGhost, matCoberturaSolido, matCoberturaGhost,
       matCasaLadoS, matCasaLadoG, matTelhadoSolido, matTelhadoGhost,
       matComLadoS, matComLadoG, matToldoSolido, matToldoGhost,
+      matTesteiraSolido, matTesteiraGhost,
       matJardimSolido, matCalcadaSolido
     ];
 
@@ -1103,49 +1147,53 @@
         return mesh;
       };
 
-      // Camada 1: borda azul-marinho profunda | Camada 2: corpo azul-royal elétrico | Camada 3: brilho ciano central
-      grupoRota3D.add(criarFaixa(2.35, 0.09, 0x0a2f8a, 0.96));
-      grupoRota3D.add(criarFaixa(1.68, 0.12, 0x1a6bff, 0.99));
-      grupoRota3D.add(criarFaixa(0.50, 0.15, 0x8be2ff, 0.94));
+      // Camada 0: leito viário de asfalto escuro com guias brancas nítidas (pista real sempre legível sob o carro até o horizonte!)
+      grupoRota3D.add(criarFaixa(5.15, 0.02, 0xe8eff7, 0.96));
+      grupoRota3D.add(criarFaixa(4.70, 0.04, 0x4c627d, 0.98));
 
-      // Chevrons direcionais brancos suaves espaçados ao longo da rota (máx 45)
+      // Camada 1-3: faixa AZUL elétrica proporcional (mais estreita que o carro grande para NUNCA virar mancha azul no zoom in!)
+      grupoRota3D.add(criarFaixa(1.22, 0.08, 0x0a3299, 0.96));
+      grupoRota3D.add(criarFaixa(0.92, 0.11, 0x1c74ff, 0.99));
+      grupoRota3D.add(criarFaixa(0.30, 0.14, 0x8be4ff, 0.95));
+
+      // Chevrons direcionais brancos suaves + tracejado lateral de faixa ao longo da rota (máx 55)
       const chevrons = [];
-      let acum = 14;
-      for (let i = 0; i < pts.length - 1 && chevrons.length < 45; i++) {
+      let acum = 10;
+      for (let i = 0; i < pts.length - 1 && chevrons.length < 55; i++) {
         const a = pts[i], b = pts[i + 1];
         const seg = Math.hypot(b.x - a.x, b.z - a.z);
         if (seg < 1) continue;
         const ang = Math.atan2(b.x - a.x, b.z - a.z);
         let cur = acum;
-        while (cur <= seg && chevrons.length < 45) {
+        while (cur <= seg && chevrons.length < 55) {
           const f = cur / seg;
           chevrons.push({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, ang });
-          cur += 24;
+          cur += 20;
         }
         acum = cur - seg;
       }
       if (chevrons.length) {
         const shp = new THREE.Shape();
-        shp.moveTo(0, 1.25);
-        shp.lineTo(0.95, -0.50);
-        shp.lineTo(0.52, -0.50);
-        shp.lineTo(0, 0.38);
-        shp.lineTo(-0.52, -0.50);
-        shp.lineTo(-0.95, -0.50);
+        shp.moveTo(0, 0.95);
+        shp.lineTo(0.68, -0.38);
+        shp.lineTo(0.38, -0.38);
+        shp.lineTo(0, 0.28);
+        shp.lineTo(-0.38, -0.38);
+        shp.lineTo(-0.68, -0.38);
         shp.closePath();
         const chevGeo = new THREE.ShapeGeometry(shp);
         chevGeo.rotateX(Math.PI / 2); // plano XZ apontando para +Z
         const chevMat = new THREE.MeshBasicMaterial({
           color: 0xffffff,
           transparent: true,
-          opacity: 0.80,
+          opacity: 0.88,
           side: THREE.DoubleSide,
           depthWrite: false
         });
         const instChev = new THREE.InstancedMesh(chevGeo, chevMat, chevrons.length);
         const dummy = new THREE.Object3D();
         for (let i = 0; i < chevrons.length; i++) {
-          dummy.position.set(chevrons[i].x, 0.19, chevrons[i].z);
+          dummy.position.set(chevrons[i].x, 0.17, chevrons[i].z);
           dummy.rotation.set(0, chevrons[i].ang, 0);
           dummy.scale.setScalar(1);
           dummy.updateMatrix();
@@ -1338,7 +1386,7 @@
         grupoArquitetura.add(instCalcC);
         const parCom = criarParInst(geoCaixaUnit, matComercioSolido, matComercioGhost, comercios.length);
         const parToldo = criarParInst(geoToldoUnit, matToldoSolido, matToldoGhost, comercios.length);
-        const parTesteira = criarParInst(geoCaixaUnit, matToldoSolido, matToldoGhost, comercios.length);
+        const parTesteira = criarParInst(geoCaixaUnit, matTesteiraSolido, matTesteiraGhost, comercios.length);
         const tonsCom = [0xfef9f2, 0xf2f7fd, 0xfcf5ed, 0xf1faf5];
         const tonsToldo = [0xe04f3e, 0x2563eb, 0x16a34a, 0xea580c, 0x0d9488, 0xbe185d];
 
@@ -1363,11 +1411,11 @@
           parCom.s.setMatrixAt(i, mCom);
           parCom.g.setMatrixAt(i, matZero);
 
-          // Toldo colorido saliente na frente da loja (sem cisalhamento)
-          const offZ = it.profundidade * 0.5 + 0.62;
-          dummy.position.set(loc.x + sinR * offZ, Math.min(3.4, it.altura * 0.56), loc.z + cosR * offZ);
+          // Toldo listrado saliente na frente da loja voltado para a rua (bem visível e legível!)
+          const offZ = it.profundidade * 0.5 + 0.88;
+          dummy.position.set(loc.x + sinR * offZ, Math.min(3.5, it.altura * 0.58), loc.z + cosR * offZ);
           dummy.rotation.set(0, rotY, 0);
-          dummy.scale.set(it.largura * 0.96, 1.0, 1.0);
+          dummy.scale.set(it.largura * 0.98, 1.0, 1.0);
           dummy.updateMatrix();
           const mToldo = dummy.matrix.clone();
           parToldo.s.setMatrixAt(i, mToldo);
@@ -1414,43 +1462,69 @@
 
       registroArq = registros;
       ultimaOclusaoArqMs = 0;
+      try {
+        atualizarOclusaoArquitetura3D(lngLatParaLocalMetros(posVisual.lon, posVisual.lat));
+      } catch (e) {}
       map.triggerRepaint();
     }
 
-    // Oclusão cirúrgica em tempo real (<0.05ms): deixa transparente APENAS o prédio que estiver entre a lente da câmera e o carro
+    // Oclusão cirúrgica em tempo real (<0.05ms): remove APENAS prédio/semáforo entre a lente da câmera e o carro (nunca esconde cidade à frente nos dois lados!)
     function atualizarOclusaoArquitetura3D(carLoc) {
-      if (!registroArq || !registroArq.length || !G.estaNoConeCameraCarro) return;
+      if (!G.estaNoConeCameraCarro || !carLoc) return;
       const agora = performance.now();
-      if (agora - ultimaOclusaoArqMs < 110) return;
+      if (agora - ultimaOclusaoArqMs < 45) return;
       ultimaOclusaoArqMs = agora;
 
-      let camLoc = null;
+      let camLocFree = null;
       try {
         if (typeof map.getFreeCameraOptions === 'function') {
           const opt = map.getFreeCameraOptions();
           const ll = opt && opt.position && opt.position.toLngLat && opt.position.toLngLat();
           if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lng)) {
-            camLoc = lngLatParaLocalMetros(ll.lng, ll.lat);
+            camLocFree = lngLatParaLocalMetros(ll.lng, ll.lat);
           }
         }
       } catch (e) {}
-      if (!camLoc) return;
 
-      const sujos = new Set();
-      for (const reg of registroArq) {
-        const bloquear = G.estaNoConeCameraCarro(reg, carLoc, camLoc, reg.raio);
-        if (bloquear !== reg.oculto) {
-          reg.oculto = bloquear;
-          for (const cam of reg.camadas) {
-            cam.s.setMatrixAt(cam.idx, bloquear ? matZero : cam.mat);
-            cam.g.setMatrixAt(cam.idx, bloquear ? cam.mat : matZero);
-            sujos.add(cam.s);
-            sujos.add(cam.g);
+      // Raio determinístico de perseguição atrás do carro (bearing + 180°) garante captura mesmo sob padding alto (0.55) ou esquina em T
+      const brgRad = ((typeof map.getBearing === 'function' ? map.getBearing() : posVisual.heading) || 0) * Math.PI / 180;
+      const camLocTras = {
+        x: carLoc.x - Math.sin(brgRad) * 72,
+        z: carLoc.z + Math.cos(brgRad) * 72
+      };
+
+      if (registroArq && registroArq.length) {
+        const sujos = new Set();
+        for (const reg of registroArq) {
+          const bloquear = (camLocFree ? G.estaNoConeCameraCarro(reg, carLoc, camLocFree, reg.raio) : false)
+            || G.estaNoConeCameraCarro(reg, carLoc, camLocTras, reg.raio);
+          if (bloquear !== reg.oculto) {
+            reg.oculto = bloquear;
+            for (const cam of reg.camadas) {
+              // Prédio exatamente entre a câmera e o carro some limpo (zero parede gigante tampando a lente) e volta ao normal assim que sai da frente!
+              cam.s.setMatrixAt(cam.idx, bloquear ? matZero : cam.mat);
+              cam.g.setMatrixAt(cam.idx, matZero);
+              sujos.add(cam.s);
+              sujos.add(cam.g);
+            }
           }
         }
+        for (const mesh of sujos) {
+          mesh.instanceMatrix.needsUpdate = true;
+        }
       }
-      for (const mesh of sujos) {
-        mesh.instanceMatrix.needsUpdate = true;
+
+      // Semáforo atrás do carro ou colado na lente da câmera também fica invisível para nunca tampar a tela no zoom
+      if (grupoSemaforos && grupoSemaforos.children.length) {
+        for (const sem of grupoSemaforos.children) {
+          const ud = sem.userData;
+          if (!ud) continue;
+          const distCar = Math.hypot(ud.x - carLoc.x, ud.z - carLoc.z);
+          const distCam = camLocFree ? Math.hypot(ud.x - camLocFree.x, ud.z - camLocFree.z) : 999;
+          const noCone = (camLocFree ? G.estaNoConeCameraCarro(ud, carLoc, camLocFree, 4) : false)
+            || G.estaNoConeCameraCarro(ud, carLoc, camLocTras, 4);
+          sem.visible = !(noCone || distCar < 9 || distCam < 18);
+        }
       }
     }
 
@@ -1458,13 +1532,24 @@
       ultimosDados.semaforos = Array.isArray(pontos) ? pontos : null;
       limparGrupo(grupoSemaforos, false);
       if (!Array.isArray(pontos) || !pontos.length) return;
+      const coordsRota = ultimosDados.rota;
       for (const p of pontos.slice(0, 36)) {
+        // Desloca o semáforo real do cruzamento 5.6m para a calçada lateral (nunca no meio do asfalto na frente da lente)
+        let posFinal = { lat: p.lat, lon: p.lon };
+        if (coordsRota && coordsRota.length >= 2 && G.projetarPontoNaRota && G.deslocarPontoMetros) {
+          const proj = G.projetarPontoNaRota(p, coordsRota, 24);
+          if (proj && Number.isFinite(proj.bearing)) {
+            posFinal = G.deslocarPontoMetros(p, (proj.bearing + 90) % 360, 5.6);
+          }
+        }
         const sem = construirSemaforo3D(THREE);
-        const loc = lngLatParaLocalMetros(p.lon, p.lat);
+        const loc = lngLatParaLocalMetros(posFinal.lon, posFinal.lat);
         sem.position.set(loc.x, 0, loc.z);
-        sem.scale.setScalar(1.3);
+        sem.scale.setScalar(0.85);
+        sem.userData = { x: loc.x, z: loc.z };
         grupoSemaforos.add(sem);
       }
+      ultimaOclusaoArqMs = 0;
       map.triggerRepaint();
     }
 
@@ -1804,13 +1889,13 @@
     } catch (e) {}
 
     try {
-      // 2) Céu azul de verdade, vivo e amplo, com zero neblina lavada sobre o chão (padrão das referências)
+      // 2) Céu azul de verdade, vivo e suave até o horizonte, sem faixa cortada nem neblina lavada sobre o chão
       if (typeof map.setSky === 'function') {
         map.setSky({
-          'sky-color': '#1c76f4',
-          'sky-horizon-blend': 0.42,
-          'horizon-color': '#99d2ff',
-          'horizon-fog-blend': 0.06,
+          'sky-color': '#207cf6',
+          'sky-horizon-blend': 0.85,
+          'horizon-color': '#9bd4ff',
+          'horizon-fog-blend': 0.18,
           'fog-color': '#b8deff',
           'fog-ground-blend': 0.0
         });
@@ -2073,8 +2158,8 @@
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
         'line-color': '#082f8a',
-        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 11, 16, 19, 18.5, 31],
-        'line-opacity': 0.96
+        'line-width': ['interpolate', ['linear'], ['zoom'], 13, 8, 16, 12, 18.5, 16, 20.5, 18],
+        'line-opacity': 0.94
       }
     }, camadaAntes);
     map.addLayer({
@@ -2084,8 +2169,8 @@
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
         'line-color': '#1a6bff',
-        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 7.5, 16, 14, 18.5, 23],
-        'line-opacity': 0.99
+        'line-width': ['interpolate', ['linear'], ['zoom'], 13, 5.5, 16, 9, 18.5, 12, 20.5, 13],
+        'line-opacity': 0.98
       }
     }, camadaAntes);
     map.addLayer({
@@ -2095,8 +2180,8 @@
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
         'line-color': '#80dbff',
-        'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 2.8, 16, 4.8, 18.5, 8],
-        'line-opacity': 0.94
+        'line-width': ['interpolate', ['linear'], ['zoom'], 13, 2, 16, 3.2, 18.5, 4.2, 20.5, 4.8],
+        'line-opacity': 0.92
       }
     }, camadaAntes);
   }
@@ -2210,8 +2295,8 @@
           centro: pos,
           reaisExistentes: estado.edificacoesReaisOSM,
           viasProximas: viasProx,
-          maxEdificacoes: 78,
-          maxArvores: 44
+          maxEdificacoes: 96,
+          maxArvores: 48
         });
         estado.corredorEdificacoes = cenaCor.edificacoes || [];
         estado.arvoresCorredor = cenaCor.arvores || [];
@@ -2369,11 +2454,11 @@
             container: 'gpsMapaCanvas',
             style: estiloObj,
             center: [Number(centro.lon), Number(centro.lat)],
-            zoom: 19.3,
-            minZoom: 13,
-            maxZoom: 20.2,
-            pitch: 72,
-            maxPitch: 76,
+            zoom: 19.75,
+            minZoom: 13.5,
+            maxZoom: 20.5,
+            pitch: 76,
+            maxPitch: 79,
             bearing: estado.headingAtual || 0,
             antialias: !softwareGL,
             pixelRatio: pixelRatioAlvo,
@@ -2419,13 +2504,13 @@
             estado.mapGL = map;
             estado.modoMapa = '3d';
             $('gpsModoBadge').textContent = estado.usandoCarro3D ? 'Mapa 3D · Carro' : 'Mapa 3D · OSM';
-            // Já posiciona câmera baixa e colada atrás do carro no terço inferior com céu azul amplo visível
+            // Já posiciona câmera BAIXA e colada atrás do carro dourado GRANDE na parte inferior central com céu azul amplo!
             map.jumpTo({
               center: [Number(centro.lon), Number(centro.lat)],
-              zoom: 19.3,
-              pitch: 72,
+              zoom: 19.75,
+              pitch: 76,
               bearing: estado.headingAtual || 0,
-              padding: calcularPaddingCamera(0.40)
+              padding: calcularPaddingCamera(0.52)
             });
             // Se a rota já chegou antes do estilo, desenha imediatamente a fita azul 3D + cidade 3D nos dois lados!
             if (estado.rota && estado.rota.coords && estado.rota.coords.length) {
@@ -2515,6 +2600,7 @@
         comporCenaCidade3D(inicio, true);
       }
       if (!estado.dirigindo && coords.length >= 2) {
+        atualizarCacheAlturaMapa();
         const cam = G.calcularCameraInteligente({
           distanciaManobraM: 180,
           velocidadeKmh: estado.velocidadeKmh,
@@ -2522,20 +2608,19 @@
           dirigindo: false
         });
         const brg = Number.isFinite(inicio.bearing) ? inicio.bearing : (estado.headingAtual || 0);
-        const zoomAlvo = Math.min(cam.zoom, 19.35);
         estado.mapGL.easeTo({
           center: [Number(inicio.lon), Number(inicio.lat)],
           bearing: brg,
           pitch: cam.pitch,
-          zoom: zoomAlvo,
+          zoom: cam.zoom,
           padding: calcularPaddingCamera(cam.lookAheadPaddingRatio),
-          duration: 550
+          duration: 450
         });
         setTimeout(() => {
           if (!estado.aberto || !estado.mapGL) return;
           comporCenaCidade3D(inicio, false);
           carregarCidadeProgressivaAoRedor(inicio, false);
-        }, 620);
+        }, 520);
       }
     } else if (estado.modoMapa === '2d' && estado.mapLeaf && window.L) {
       if (estado.layerRotaLeaf) { try { estado.mapLeaf.removeLayer(estado.layerRotaLeaf); } catch (e) {} }
@@ -2557,12 +2642,12 @@
   function obterPosicaoNaVia(pos) {
     if (!pos) return null;
     if (estado.rota && Array.isArray(estado.rota.coords) && estado.rota.coords.length >= 2 && G.projetarPontoNaRota) {
-      // Projeta na linha azul da rota (até 65m); antes de sair do ponto inicial ou sem GPS vivo, fixa no início exato da rota
-      const snap = G.projetarPontoNaRota(pos, estado.rota.coords, 65);
+      // Projeta na linha azul da rota (até 110m); quando parado/abrindo longe da via, ancora no início da rota olhando reto à frente
+      const snap = G.projetarPontoNaRota(pos, estado.rota.coords, 110);
       if (snap) return { ...snap, naRota: true };
-      if (!estado.usandoGpsReal) {
+      if (!estado.usandoGpsReal || !estado.dirigindo || !estado.velocidadeKmh || estado.velocidadeKmh < 5) {
         const c0 = { lat: estado.rota.coords[0][1], lon: estado.rota.coords[0][0] };
-        const snapInicio = G.projetarPontoNaRota(c0, estado.rota.coords, 20);
+        const snapInicio = G.projetarPontoNaRota(c0, estado.rota.coords, 30);
         if (snapInicio) return { ...snapInicio, naRota: true };
       }
     }
@@ -2957,17 +3042,22 @@
       estado.falados.clear();
       estado.ultimoRecalculoMs = Date.now();
       if (rota.coords.length >= 2) {
-        estado.headingAtual = G.calcularBearing(
-          { lon: rota.coords[0][0], lat: rota.coords[0][1] },
-          { lon: rota.coords[1][0], lat: rota.coords[1][1] }
-        );
+        const snapInit = G.projetarPontoNaRota
+          ? G.projetarPontoNaRota({ lon: rota.coords[0][0], lat: rota.coords[0][1] }, rota.coords, 30)
+          : null;
+        estado.headingAtual = (snapInit && Number.isFinite(snapInit.bearing))
+          ? snapInit.bearing
+          : G.calcularBearing(
+            { lon: rota.coords[0][0], lat: rota.coords[0][1] },
+            { lon: rota.coords[1][0], lat: rota.coords[1][1] }
+          );
       }
       if (estado.usandoGpsReal) mostrarAviso('', false);
       desenharRotaNoMapa();
       registrarMarcoPerf('rotaProntaMs');
       atualizarMarcadores(true);
       atualizarHUDNavegacao(origemPos);
-      if (estado.dirigindo) atualizarCameraNavegacao(origemPos, estado.headingAtual, false);
+      if (estado.dirigindo) atualizarCameraNavegacao(origemPos, estado.headingAtual, true);
       // Carrega semáforos, parques/árvores e maxspeed reais do OSM sem travar nada
       carregarAmbienteRealOSM(rota.coords);
     } catch (e) {
@@ -3122,7 +3212,19 @@
     const pos = estado.ultimaPos || estado.origemAtual;
     atualizarCacheAlturaMapa();
     if (pos) atualizarCameraNavegacao(pos, estado.headingAtual, true);
-    if (estado.mapGL) setTimeout(() => { try { estado.mapGL.resize(); atualizarCacheAlturaMapa(); } catch (e) {} }, 200);
+    if (estado.mapGL) {
+      setTimeout(() => {
+        if (!estado.aberto || !estado.mapGL) return;
+        try {
+          estado.mapGL.resize();
+          atualizarCacheAlturaMapa();
+          const pNow = estado.ultimaPos || estado.origemAtual;
+          if (pNow && estado.dirigindo && estado.seguirCamera) {
+            atualizarCameraNavegacao(pNow, estado.headingAtual, true);
+          }
+        } catch (e) {}
+      }, 220);
+    }
     if (estado.mapLeaf) setTimeout(() => { try { estado.mapLeaf.invalidateSize(); } catch (e) {} }, 200);
 
     const passo = estado.rota && estado.rota.passos[estado.passoAtualIdx];

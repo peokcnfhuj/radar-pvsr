@@ -149,15 +149,15 @@
     }
     if (!melhor) return null;
 
-    // Calcula ponto à frente (~32m ao longo da rota) para rumo estável apontando reto pela avenida (nunca vira para saída curta de garagem)
+    // Calcula ponto à frente (~18m ao longo da rota) para alinhar o carro e a câmera reto na pista à frente mesmo antes de curvas próximas
     let acumulado = 0;
     let prev = { lat: melhor.lat, lon: melhor.lon };
     let alvoFrente = null;
     for (let j = melhorIdx + 1; j < coordsGeoJSON.length; j++) {
       const prox = { lat: coordsGeoJSON[j][1], lon: coordsGeoJSON[j][0] };
       const segM = haversineMetros(prev, prox);
-      if (acumulado + segM >= 32) {
-        const frac = segM > 0 ? (32 - acumulado) / segM : 1;
+      if (acumulado + segM >= 18) {
+        const frac = segM > 0 ? (18 - acumulado) / segM : 1;
         alvoFrente = {
           lat: prev.lat + (prox.lat - prev.lat) * frac,
           lon: prev.lon + (prox.lon - prev.lon) * frac
@@ -1109,15 +1109,31 @@
     const zoomWidescreen = widescreen * 1.02;
     const zoom = Number(clamp(zoomBase + bonusManobra + zoomWidescreen, 18.2, 21.15).toFixed(2));
 
-    // Câmera realmente BAIXA atrás do carro (76° celular, ~78° desktop): horizonte visível e céu azul amplo sem vazio inferior
+    // Câmera baixa atrás do carro olhando POR CIMA do teto para a faixa azul larga à frente até o horizonte (~71° celular, ~72.4° desktop)
     const pitchBase = dirigindo === false
-      ? (76.2 + widescreen * 1.9)
-      : (lerp(76.8, 74.2, clamp(v / 110, 0, 1)) + fatorManobra * 0.5 + widescreen * 1.6);
-    const pitch = Number(clamp(pitchBase, 73.0, 79.2).toFixed(1));
+      ? (71.2 + widescreen * 1.2)
+      : (lerp(71.6, 69.4, clamp(v / 110, 0, 1)) + fatorManobra * 0.4 + widescreen * 1.0);
+    const pitch = Number(clamp(pitchBase, 68.5, 73.2).toFixed(1));
 
-    // Padding superior responsivo: ~53-56% no celular e ~68-70% no desktop coloca o carro dourado GRANDE na parte inferior central (~80-83% da altura)!
-    const lookAheadPaddingRatio = Number(((dirigindo === false ? 0.53 : 0.56) + widescreen * 0.15).toFixed(3));
+    // Padding superior responsivo: ~48-50% no celular e ~58-60% no desktop coloca o carro dourado GRANDE na parte inferior central com pista azul larga à frente
+    const lookAheadPaddingRatio = Number(((dirigindo === false ? 0.48 : 0.50) + widescreen * 0.10).toFixed(3));
     return { zoom, pitch, lookAheadPaddingRatio };
+  }
+
+  // Adapta suavemente pitch e padding assim que o usuário afasta o zoom abaixo do enquadramento padrão (elimina faixa vazia/lavada no horizonte em qualquer zoom out)
+  function calcularCameraParaZoomOut(zoom, pitchBase, paddingRatioBase, zoomBase) {
+    const z = Number.isFinite(zoom) ? zoom : 19.8;
+    const pBase = Number.isFinite(pitchBase) ? pitchBase : 71.5;
+    const padBase = Number.isFinite(paddingRatioBase) ? paddingRatioBase : 0.52;
+    const zInicio = (Number.isFinite(zoomBase) ? zoomBase : 19.8) - 0.35;
+    if (z >= zInicio) {
+      return { pitch: Number(pBase.toFixed(1)), paddingRatio: Number(padBase.toFixed(3)), reduzido: false };
+    }
+    const t = clamp((zInicio - z) / 3.2, 0, 1);
+    const suave = t * t * (3 - 2 * t);
+    const pitch = Number(lerp(pBase, 42.0, suave).toFixed(1));
+    const paddingRatio = Number(lerp(padBase, 0.08, suave).toFixed(3));
+    return { pitch, paddingRatio, reduzido: true };
   }
 
   // Compatibilidade com assinatura anterior
@@ -1342,6 +1358,7 @@
     processarPassosOSRM,
     calcularProgressoNavegacao,
     calcularCameraInteligente,
+    calcularCameraParaZoomOut,
     calcularZoomInteligente,
     interpolarAnguloGraus,
     extrairLimiteVelocidadeOSM,

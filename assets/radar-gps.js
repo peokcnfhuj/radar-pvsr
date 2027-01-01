@@ -68,6 +68,12 @@
     camSeguindoCarro: false,
     ultimaCamPos: null,
     paddingCacheH: 0,
+    camBasePitch: 71.5,
+    camBasePaddingRatio: 0.50,
+    camBaseZoom: 19.8,
+    zoomOutAtivo: false,
+    ajustandoZoomOut: false,
+    horizonteOpacidade: -1,
     ultimoPassoRenderIdx: -1,
     ultimoPassosRotaSeq: -1,
     cena3D: null, // controlador da camada custom Three.js no MapLibre
@@ -931,6 +937,7 @@
 
     const sceneRota = new THREE.Scene();
     const sceneAmbiente = new THREE.Scene();
+    const sceneFaixaGuia = new THREE.Scene();
     const sceneCarro = new THREE.Scene();
     const camera = new THREE.Camera();
 
@@ -1004,6 +1011,9 @@
     const grupoRota3D = new THREE.Group();
     sceneRota.add(grupoRota3D);
 
+    const grupoFaixaGuia = new THREE.Group();
+    sceneFaixaGuia.add(grupoFaixaGuia);
+
     const grupoArquitetura = new THREE.Group();
     sceneAmbiente.add(grupoArquitetura);
 
@@ -1059,7 +1069,7 @@
       }
     }
 
-    // Constrói faixa 3D luminosa AZUL da rota + chevrons direcionais brancos sobre o asfalto (subdividida para NUNCA deformar ou gerar espigão no zoom!)
+    // Constrói faixa 3D luminosa AZUL da rota + chevrons direcionais brancos sobre o asfalto (visível à frente inclusive em curvas e sem deformar no zoom!)
     function atualizarRota3D(coords) {
       ultimosDados.rota = Array.isArray(coords) ? coords : null;
       if (Array.isArray(coords) && coords.length >= 2) {
@@ -1070,6 +1080,7 @@
         }
       }
       limparGrupo(grupoRota3D, false);
+      limparGrupo(grupoFaixaGuia, false);
       if (!Array.isArray(coords) || coords.length < 2) return;
 
       const coordsSub = G.subdividirRotaMetros ? G.subdividirRotaMetros(coords, 10) : coords;
@@ -1085,7 +1096,7 @@
       }
       if (pts.length < 2) return;
 
-      const criarFaixa = (pontosLista, meiaLargura, yAlt, corHex, opacidade, ordemRender) => {
+      const criarFaixa = (pontosLista, meiaLargura, yAlt, corHex, opacidade, ordemRender, ignorarProfundidade) => {
         const posArr = [];
         const idxArr = [];
         let lastNx = 1;
@@ -1109,11 +1120,16 @@
           const len = Math.hypot(dx, dz);
           let nx = lastNx;
           let nz = lastNz;
+          let miter = 1.0;
           if (len > 0.15) {
             dx /= len;
             dz /= len;
             nx = -dz;
             nz = dx;
+            if (has1 && has2) {
+              const cosHalf = Math.max(0.58, ux1 * dx + uz1 * dz);
+              miter = Math.min(1.58, 1 / cosHalf);
+            }
           } else if (has2) {
             nx = -uz2;
             nz = ux2;
@@ -1123,9 +1139,10 @@
           }
           lastNx = nx;
           lastNz = nz;
+          const halfW = meiaLargura * miter;
           posArr.push(
-            p.x + nx * meiaLargura, yAlt, p.z + nz * meiaLargura,
-            p.x - nx * meiaLargura, yAlt, p.z - nz * meiaLargura
+            p.x + nx * halfW, yAlt, p.z + nz * halfW,
+            p.x - nx * halfW, yAlt, p.z - nz * halfW
           );
           if (i < pontosLista.length - 1) {
             const b = i * 2;
@@ -1140,6 +1157,7 @@
           transparent: opacidade < 1,
           opacity: opacidade,
           side: THREE.DoubleSide,
+          depthTest: !ignorarProfundidade,
           depthWrite: false
         });
         const mesh = new THREE.Mesh(geo, mat);
@@ -1148,8 +1166,9 @@
         return mesh;
       };
 
-      // Estende o leito asfaltado 55m ATRÁS do início da rota para eliminar o vazio claro atrás do carro até a borda inferior da tela!
+      // Estende o leito asfaltado 55m ATRÁS e inicia a faixa azul 1.2m sob o carro para sair limpa do para-choque dianteiro sem vazar atrás do carro
       const ptsAsfalto = pts.slice();
+      const ptsRota = pts.slice();
       const d0x = pts[1].x - pts[0].x;
       const d0z = pts[1].z - pts[0].z;
       const d0L = Math.hypot(d0x, d0z);
@@ -1160,22 +1179,44 @@
           { x: pts[0].x - ux * 55, z: pts[0].z - uz * 55 },
           { x: pts[0].x - ux * 24, z: pts[0].z - uz * 24 }
         );
+        ptsRota.unshift({ x: pts[0].x - ux * 1.2, z: pts[0].z - uz * 1.2 });
       }
 
       // Camada 0 (opaca, renderOrder 1..3): calçada + guias brancas + leito asfaltado escuro contínuo da base da tela até o horizonte
-      grupoRota3D.add(criarFaixa(ptsAsfalto, 6.20, 0.01, 0xcad7e4, 1.0, 1));
-      grupoRota3D.add(criarFaixa(ptsAsfalto, 5.45, 0.03, 0xf1f5f9, 1.0, 2));
-      grupoRota3D.add(criarFaixa(ptsAsfalto, 4.95, 0.05, 0x455a75, 1.0, 3));
+      grupoRota3D.add(criarFaixa(ptsAsfalto, 6.20, 0.01, 0xcad7e4, 1.0, 1, false));
+      grupoRota3D.add(criarFaixa(ptsAsfalto, 5.45, 0.03, 0xf1f5f9, 1.0, 2, false));
+      grupoRota3D.add(criarFaixa(ptsAsfalto, 4.95, 0.05, 0x455a75, 1.0, 3, false));
 
-      // Camada 1-3 (renderOrder 5..7): faixa AZUL elétrica larga, luminosa e SEMPRE desenhada acima do asfalto até o horizonte!
-      grupoRota3D.add(criarFaixa(pts, 1.78, 0.10, 0x0a3299, 0.98, 5));
-      grupoRota3D.add(criarFaixa(pts, 1.40, 0.13, 0x1a75ff, 0.99, 6));
-      grupoRota3D.add(criarFaixa(pts, 0.50, 0.16, 0x8be4ff, 0.96, 7));
+      // Camada 1-3 (y=0.20..0.26, acima de asfalto e calçadas): faixa AZUL elétrica larga, contínua e luminosa saindo da frente do carro até o horizonte
+      grupoRota3D.add(criarFaixa(ptsRota, 2.10, 0.20, 0x082e9c, 0.99, 5, false));
+      grupoRota3D.add(criarFaixa(ptsRota, 1.68, 0.23, 0x1474ff, 1.0, 6, false));
+      grupoRota3D.add(criarFaixa(ptsRota, 0.64, 0.26, 0x7ee6ff, 0.96, 7, false));
+
+      // Guia translúcida de continuidade nos próximos 95m: mantém a curva próxima visível mesmo atrás de prédio de esquina sem riscar prédios distantes
+      const ptsGuia = [ptsRota[0]];
+      let distGuia = 0;
+      for (let i = 1; i < ptsRota.length; i++) {
+        const segG = Math.hypot(ptsRota[i].x - ptsRota[i - 1].x, ptsRota[i].z - ptsRota[i - 1].z);
+        if (distGuia + segG >= 95) {
+          const f = segG > 0 ? (95 - distGuia) / segG : 1;
+          ptsGuia.push({
+            x: ptsRota[i - 1].x + (ptsRota[i].x - ptsRota[i - 1].x) * f,
+            z: ptsRota[i - 1].z + (ptsRota[i].z - ptsRota[i - 1].z) * f
+          });
+          break;
+        }
+        ptsGuia.push(ptsRota[i]);
+        distGuia += segG;
+      }
+      if (ptsGuia.length >= 2) {
+        grupoFaixaGuia.add(criarFaixa(ptsGuia, 1.48, 0.24, 0x1474ff, 0.30, 1, true));
+        grupoFaixaGuia.add(criarFaixa(ptsGuia, 0.52, 0.27, 0x90ebff, 0.24, 2, true));
+      }
 
       // Faixas tracejadas brancas laterais nas pistas + chevrons direcionais brancos sobre a rota azul
       const chevrons = [];
       const tracejados = [];
-      let acum = 8;
+      let acum = 5.0;
       let acumTr = 4;
       for (let i = 0; i < ptsAsfalto.length - 1 && tracejados.length < 130; i++) {
         const a = ptsAsfalto[i], b = ptsAsfalto[i + 1];
@@ -1191,8 +1232,8 @@
           const f = cur / seg;
           const px = a.x + (b.x - a.x) * f;
           const pz = a.z + (b.z - a.z) * f;
-          tracejados.push({ x: px + nx * 2.95, z: pz + nz * 2.95, ang });
-          tracejados.push({ x: px - nx * 2.95, z: pz - nz * 2.95, ang });
+          tracejados.push({ x: px + nx * 3.15, z: pz + nz * 3.15, ang });
+          tracejados.push({ x: px - nx * 3.15, z: pz - nz * 3.15, ang });
           cur += 9.5;
         }
         acumTr = cur - seg;
@@ -1216,41 +1257,41 @@
         grupoRota3D.add(instTr);
       }
 
-      for (let i = 0; i < pts.length - 1 && chevrons.length < 65; i++) {
+      for (let i = 0; i < pts.length - 1 && chevrons.length < 75; i++) {
         const a = pts[i], b = pts[i + 1];
         const seg = Math.hypot(b.x - a.x, b.z - a.z);
         if (seg < 1) continue;
         const ang = Math.atan2(b.x - a.x, b.z - a.z);
         let cur = acum;
-        while (cur <= seg && chevrons.length < 65) {
+        while (cur <= seg && chevrons.length < 75) {
           const f = cur / seg;
           chevrons.push({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, ang });
-          cur += 16;
+          cur += 13;
         }
         acum = cur - seg;
       }
       if (chevrons.length) {
         const shp = new THREE.Shape();
-        shp.moveTo(0, 1.25);
-        shp.lineTo(0.92, -0.45);
-        shp.lineTo(0.50, -0.45);
-        shp.lineTo(0, 0.36);
-        shp.lineTo(-0.50, -0.45);
-        shp.lineTo(-0.92, -0.45);
+        shp.moveTo(0, 1.38);
+        shp.lineTo(1.08, -0.50);
+        shp.lineTo(0.58, -0.50);
+        shp.lineTo(0, 0.40);
+        shp.lineTo(-0.58, -0.50);
+        shp.lineTo(-1.08, -0.50);
         shp.closePath();
         const chevGeo = new THREE.ShapeGeometry(shp);
         chevGeo.rotateX(Math.PI / 2); // plano XZ apontando para +Z
         const chevMat = new THREE.MeshBasicMaterial({
           color: 0xffffff,
           transparent: true,
-          opacity: 0.94,
+          opacity: 0.96,
           side: THREE.DoubleSide,
           depthWrite: false
         });
         const instChev = new THREE.InstancedMesh(chevGeo, chevMat, chevrons.length);
         const dummy = new THREE.Object3D();
         for (let i = 0; i < chevrons.length; i++) {
-          dummy.position.set(chevrons[i].x, 0.19, chevrons[i].z);
+          dummy.position.set(chevrons[i].x, 0.29, chevrons[i].z);
           dummy.rotation.set(0, chevrons[i].ang, 0);
           dummy.scale.setScalar(1);
           dummy.updateMatrix();
@@ -1822,16 +1863,19 @@
         const escalaCarro = G.calcularEscalaCarro3D
           ? G.calcularEscalaCarro3D(zoom, estado.paddingCacheW, estado.paddingCacheH)
           : Math.max(0.95, Math.min(6.2, Math.pow(2, 19.65 - zoom) * 2.68));
-        carroGrupo.scale.setScalar(escalaCarro);
+        // Mantém o carro dourado largo e imponente, reduzindo levemente a altura relativa para o teto nunca tampar a faixa azul à frente
+        carroGrupo.scale.set(escalaCarro, escalaCarro * 0.76, escalaCarro);
 
         tmpMat.fromArray(matrix).multiply(baseTransform);
         camera.projectionMatrix.copy(tmpMat);
         renderer.resetState();
-        // 1) Rota azul luminosa 3D + chevrons no asfalto (sempre visível à frente do carro)
+        // 1) Leito asfaltado + faixa azul luminosa 3D + chevrons brancos (sempre acima do asfalto)
         renderer.render(sceneRota, camera);
         // 2) Arquitetura 3D (casas com telhado, prédios com janelas, comércios com toldo, árvores, postes e semáforos)
         renderer.render(sceneAmbiente, camera);
-        // 3) Carro 3D dourado sempre nítido em primeiro plano sobre a rota azul
+        // 3) Guia translúcida da faixa azul (mantém a curva da rota visível mesmo atrás de prédio de esquina)
+        renderer.render(sceneFaixaGuia, camera);
+        // 4) Carro 3D dourado sempre nítido em primeiro plano sobre a rota azul
         renderer.clearDepth();
         renderer.render(sceneCarro, camera);
 
@@ -1842,6 +1886,7 @@
       onRemove() {
         disposed = true;
         limparGrupo(grupoRota3D, false);
+        limparGrupo(grupoFaixaGuia, false);
         limparGrupo(grupoArquitetura, true);
         limparGrupo(grupoSemaforos, false);
         limparGrupo(grupoArvores, false);
@@ -1954,14 +1999,14 @@
     } catch (e) {}
 
     try {
-      // 2) Céu azul vivo e contínuo do topo ao horizonte (zero faixa branca lavada nem degrau de cor no desktop ou celular!)
+      // 2) Base de céu uniforme no MapLibre (#49a4ff) — elimina 100% qualquer linha horizontal dividindo o céu no zoom out; o degradê suave único vem de .gpsHorizonte!
       if (typeof map.setSky === 'function') {
         map.setSky({
-          'sky-color': '#1d74f2',
-          'sky-horizon-blend': 1.0,
-          'horizon-color': '#4da3ff',
+          'sky-color': '#49a4ff',
+          'sky-horizon-blend': 0.0,
+          'horizon-color': '#49a4ff',
           'horizon-fog-blend': 0.0,
-          'fog-color': '#4da3ff',
+          'fog-color': '#49a4ff',
           'fog-ground-blend': 0.0
         });
       }
@@ -2081,7 +2126,7 @@
             map.setPaintProperty(ext.id, 'fill-extrusion-color', corPrediosExpressao);
             map.setPaintProperty(ext.id, 'fill-extrusion-height', alturaPrediosExpressao);
             map.setPaintProperty(ext.id, 'fill-extrusion-base', basePrediosExpressao);
-            map.setPaintProperty(ext.id, 'fill-extrusion-opacity', 0.88);
+            map.setPaintProperty(ext.id, 'fill-extrusion-opacity', 0.90);
             map.setPaintProperty(ext.id, 'fill-extrusion-vertical-gradient', true);
             estado.camadasPrediosGL.push({ mainId: ext.id, baseFilter });
           } catch (e) {}
@@ -2100,7 +2145,7 @@
               'fill-extrusion-color': corPrediosExpressao,
               'fill-extrusion-height': alturaPrediosExpressao,
               'fill-extrusion-base': basePrediosExpressao,
-              'fill-extrusion-opacity': 0.88,
+              'fill-extrusion-opacity': 0.90,
               'fill-extrusion-vertical-gradient': true
             }
           }, camadaRotulo ? camadaRotulo.id : undefined);
@@ -2373,7 +2418,7 @@
     const reaisLivres = coordsRota && G.distanciaParaRotaMetros
       ? estado.edificacoesReaisOSM.filter(ed => {
         const r = Math.max(ed.largura || 10, ed.profundidade || 10) * 0.50;
-        return G.distanciaParaRotaMetros(ed, coordsRota) >= (r + 5.8);
+        return G.distanciaParaRotaMetros(ed, coordsRota) >= (r + 6.8);
       })
       : estado.edificacoesReaisOSM;
 
@@ -2482,7 +2527,50 @@
 
   function calcularPaddingCamera(ratio) {
     if (!estado.paddingCacheH || !estado.paddingCacheW) atualizarCacheAlturaMapa();
-    return { top: Math.round(estado.paddingCacheH * (ratio || 0.53)), bottom: 0, left: 0, right: 0 };
+    return { top: Math.round(estado.paddingCacheH * (ratio != null ? ratio : 0.48)), bottom: 0, left: 0, right: 0 };
+  }
+
+  function atualizarHorizontePorPitch(map) {
+    const el = document.querySelector('.gpsHorizonte');
+    if (!el || !map || typeof map.getPitch !== 'function') return;
+    const p = map.getPitch();
+    const op = Math.max(0, Math.min(1, (p - 54) / 14));
+    if (Math.abs(op - estado.horizonteOpacidade) > 0.02) {
+      estado.horizonteOpacidade = op;
+      el.style.opacity = op.toFixed(2);
+    }
+  }
+
+  function aplicarAjusteZoomOut(map) {
+    if (!map || estado.modoMapa !== '3d' || estado.ajustandoZoomOut || !G.calcularCameraParaZoomOut) return;
+    const z = map.getZoom();
+    const adj = G.calcularCameraParaZoomOut(z, estado.camBasePitch, estado.camBasePaddingRatio, estado.camBaseZoom);
+    if (!adj.reduzido && !estado.zoomOutAtivo) {
+      atualizarHorizontePorPitch(map);
+      return;
+    }
+    const padAlvo = calcularPaddingCamera(adj.paddingRatio);
+    const padAtual = map.getPadding ? map.getPadding() : null;
+    const mudouPitch = Math.abs(map.getPitch() - adj.pitch) > 0.45;
+    const mudouPad = !padAtual || Math.abs((padAtual.top || 0) - padAlvo.top) > 4;
+    estado.zoomOutAtivo = adj.reduzido;
+    if (!mudouPitch && !mudouPad) {
+      atualizarHorizontePorPitch(map);
+      return;
+    }
+    estado.ajustandoZoomOut = true;
+    try {
+      map.easeTo({
+        pitch: adj.pitch,
+        padding: padAlvo,
+        duration: 180,
+        easing: t => 1 - Math.pow(1 - t, 3)
+      });
+    } catch (e) {}
+    setTimeout(() => {
+      estado.ajustandoZoomOut = false;
+      atualizarHorizontePorPitch(map);
+    }, 210);
   }
 
   async function montarMapa3D() {
@@ -2558,7 +2646,11 @@
             try { if (!map.hasImage(ev.id)) map.addImage(ev.id, pixelVazio); } catch (e) {}
           });
           map.on('resize', atualizarCacheAlturaMapa);
+          map.on('zoom', () => atualizarHorizontePorPitch(map));
+          map.on('zoomend', () => aplicarAjusteZoomOut(map));
+          map.on('pitch', () => atualizarHorizontePorPitch(map));
           map.on('moveend', () => {
+            atualizarHorizontePorPitch(map);
             if (!estado.aberto || !estado.dirigindo || !estado.seguirCamera) return;
             const pRef = obterPosicaoNaVia(estado.ultimaPos || estado.origemAtual);
             if (pRef) {
@@ -2588,6 +2680,10 @@
               larguraPx: estado.paddingCacheW,
               alturaPx: estado.paddingCacheH
             });
+            estado.camBasePitch = camAgora.pitch;
+            estado.camBasePaddingRatio = camAgora.lookAheadPaddingRatio;
+            estado.camBaseZoom = camAgora.zoom;
+            estado.zoomOutAtivo = false;
             aprimorarEstilo3D(map);
             adicionarCamadasRotaGL(map);
             estado.cena3D = criarCamada3DThree(map, centro);
@@ -2603,6 +2699,7 @@
               bearing: estado.headingAtual || 0,
               padding: calcularPaddingCamera(camAgora.lookAheadPaddingRatio)
             });
+            atualizarHorizontePorPitch(map);
             // Se a rota já chegou antes do estilo, desenha imediatamente a fita azul 3D + cidade 3D nos dois lados!
             if (estado.rota && estado.rota.coords && estado.rota.coords.length) {
               desenharRotaNoMapa();
@@ -2700,6 +2797,10 @@
           larguraPx: estado.paddingCacheW,
           alturaPx: estado.paddingCacheH
         });
+        estado.camBasePitch = cam.pitch;
+        estado.camBasePaddingRatio = cam.lookAheadPaddingRatio;
+        estado.camBaseZoom = cam.zoom;
+        estado.zoomOutAtivo = false;
         const brg = Number.isFinite(inicio.bearing) ? inicio.bearing : (estado.headingAtual || 0);
         estado.mapGL.easeTo({
           center: [Number(inicio.lon), Number(inicio.lat)],
@@ -2835,6 +2936,10 @@
       larguraPx: estado.paddingCacheW,
       alturaPx: estado.paddingCacheH
     });
+    estado.camBasePitch = cam.pitch;
+    estado.camBasePaddingRatio = cam.lookAheadPaddingRatio;
+    estado.camBaseZoom = cam.zoom;
+    estado.zoomOutAtivo = false;
 
     if (estado.modoMapa === '3d' && estado.mapGL) {
       const distM = estado.ultimaCamPos ? G.haversineMetros(estado.ultimaCamPos, alvo) : 0;
